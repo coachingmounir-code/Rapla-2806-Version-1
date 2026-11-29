@@ -66,6 +66,10 @@ Bitte bei zukünftigen Zuweisungen und Planungen entsprechend beachten!
   - Sonntag 16:30 Uhr: Mittelstufe (Ankommensstunde) – stets eingeplant / erste Wahl.
   - Dienstag Vormittag (09:15 Uhr): Anfängerstunde – stets eingeplant / erste Wahl.
   - Seva-Frei-Bedingung & Fest vereinbarte Slots: Wenn sie im Seva-Frei-Kalender als abwesend / fehlend eingetragen ist (z. B. Seva-frei, Urlaub, krank, Seminartage, Seva außer Haus etc.), kann und darf sie für KEINEN Slot an diesem Tag eingeteilt werden – auch nicht für fest vereinbarte Stunden (z. B. am 07.11. Seva außer Haus -> keinerlei Einteilung). Der Seva-Frei-Kalender hat stets Vorrang. Ansonsten ist sie für diese 4 genannten Slots stets die erste Wahl.
+- Hu:
+  - Alle bisherigen nicht einplanbaren Slots und Zeiten bleiben unverändert bestehen (u. a. dienstags & freitags frei, montags ab 12:00 Uhr und mittwochs bis 12:00 Uhr nicht einplanbar).
+  - Vom **12.12.2026 bis 27.12.2026** zusätzlich **Sonntag vormittags** (vor 12:00 Uhr) nicht einplanbar.
+  - Vom **08.12.2026 bis 13.03.2027** zusätzlich **Dienstagabends** (ab 18:00 Uhr) nicht einplanbar.
 
 # YL-Schulungen
 - Termine finden donnerstags oder samstags jeweils von 15:00 bis 18:00 Uhr im Tripura-Raum statt.

@@ -401,6 +401,39 @@ export function validateAssignment(
     }
   }
 
+  // Check date-bounded temporary availability restrictions from wochenplan_rules.json
+  if (targetWeekCode && tRules?.temporaryAvailabilityRestrictions?.length > 0) {
+    const courseDate = getLocalDateForDay(targetWeekCode, course.dayOfWeek);
+    for (const rest of tRules.temporaryAvailabilityRestrictions) {
+      if (rest.allowed !== false) continue;
+      if (rest.day !== course.dayOfWeek) continue;
+      if (rest.startDate && courseDate < rest.startDate) continue;
+      if (rest.endDate && courseDate > rest.endDate) continue;
+
+      let blocked = false;
+      if (rest.timeBefore && courseStart < timeToMinutes(rest.timeBefore)) {
+        blocked = true;
+      } else if (rest.timeAfter && courseEnd > timeToMinutes(rest.timeAfter)) {
+        blocked = true;
+      } else if ((rest.timeFrom && rest.timeTo) || (rest.start && rest.end)) {
+        const fromMins = timeToMinutes(rest.timeFrom || rest.start);
+        const toMins = timeToMinutes(rest.timeTo || rest.end);
+        if (courseStart < toMins && courseEnd > fromMins) {
+          blocked = true;
+        }
+      } else if (!rest.timeBefore && !rest.timeAfter && !rest.timeFrom && !rest.start) {
+        blocked = true;
+      }
+
+      if (blocked) {
+        conflicts.push({
+          type: 'hard',
+          message: `${teacher.name} ist am ${getDayName(course.dayOfWeek)} (${courseDate}) zur Kurszeit (${course.startTime} - ${course.endTime}) nicht einplanbar (${rest.note || 'Zeitraum-Einschränkung'}).`
+        });
+      }
+    }
+  }
+
   if (!fitsAvailability) {
     const isWalk = courseNameLower.includes('spaziergang');
     const isPranava = teacherNameLower.includes('pranava');

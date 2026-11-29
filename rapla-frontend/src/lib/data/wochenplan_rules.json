@@ -211,6 +211,24 @@
           "allowed": false
         }
       ],
+      "temporaryAvailabilityRestrictions": [
+        {
+          "day": 0,
+          "startDate": "2026-12-12",
+          "endDate": "2026-12-27",
+          "timeBefore": "12:00",
+          "allowed": false,
+          "note": "Sonntag vormittags nicht einplanbar (12.12.2026 – 27.12.2026)"
+        },
+        {
+          "day": 2,
+          "startDate": "2026-12-08",
+          "endDate": "2027-03-13",
+          "timeAfter": "18:00",
+          "allowed": false,
+          "note": "Dienstagabends nicht einplanbar (08.12.2026 – 13.03.2027)"
+        }
+      ],
       "preferredAvailability": [],
       "maxClassesPerDay": 2
     },
