@@ -24,7 +24,7 @@
   function getInitialSeminarWeekCode(): string {
     const baseCode = getCurrentRaplaWeekCode();
     const allSeminars = db.getSeminars();
-    const currentWeekSems = getSeminarsForWeek(baseCode, allSeminars, { includeHidden: true });
+    const currentWeekSems = getSeminarsForWeek(baseCode, allSeminars, { includeHidden: false });
     const coreCount = currentWeekSems.filter(s => getSeminarTransitionType(s, baseCode) === null).length;
     const hasArrivingNextWeekend = currentWeekSems.some(s => getSeminarTransitionType(s, baseCode) === 'arriving-end-fr');
     if (coreCount === 0 && hasArrivingNextWeekend) {

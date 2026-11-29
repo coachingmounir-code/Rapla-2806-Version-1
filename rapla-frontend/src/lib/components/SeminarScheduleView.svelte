@@ -117,8 +117,8 @@
   );
 
   // Active seminars overlapping this Friday-to-Friday week
-  // In Admin mode, also include cancelled/hidden seminars so the Admin can see & reactivate them
-  let weekSeminars = $derived(getSeminarsForWeek(currentWeekCode, allSeminars, { includeHidden: isAdmin }));
+  // Always hide cancelled / struck-through seminars here as well
+  let weekSeminars = $derived(getSeminarsForWeek(currentWeekCode, allSeminars, { includeHidden: false }));
   let visibleWeekSeminars = $derived(weekSeminars.filter(isSeminarVisibleInTeam));
 
   let coreWeekSeminars = $derived(
