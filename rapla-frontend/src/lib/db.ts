@@ -16759,6 +16759,407 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
       }
     ],
     "createdAt": "2026-11-22T05:43:38.108Z"
+  },
+  {
+    "id": "plan-pre-2026-W50",
+    "name": "Vorplanung 2026-W50 (bis 06.12.)",
+    "status": "draft",
+    "isApproved": false,
+    "manuallyUnapproved": true,
+    "targetWeekCode": "2026-W50",
+    "courses": [
+      {
+        "id": "course-2026-W50-21",
+        "name": "Fortgeschrittenes Pranayama",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "06:00",
+        "endTime": "06:50",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Narayani"
+      },
+      {
+        "id": "course-2026-W50-22",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-christopher",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Christopher"
+      },
+      {
+        "id": "course-2026-W50-23",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Nirmaya"
+      },
+      {
+        "id": "course-2026-W50-24",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali"
+      },
+      {
+        "id": "course-2026-W50-25",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Chandrashekara"
+      },
+      {
+        "id": "course-2026-W50-26",
+        "name": "Anfänger Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Pranava"
+      },
+      {
+        "id": "course-2026-W50-27",
+        "name": "Mittelstufe Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Karuna"
+      },
+      {
+        "id": "course-2026-W50-20",
+        "name": "Hausführung",
+        "style": "Sonstiges",
+        "dayOfWeek": 0,
+        "startTime": "19:00",
+        "endTime": "19:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Hu"
+      },
+      {
+        "id": "course-2026-W50-28",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Narayani"
+      },
+      {
+        "id": "course-2026-W50-29",
+        "name": "Satsang Einführung",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "20:00",
+        "endTime": "20:35",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Hu"
+      },
+      {
+        "id": "course-2026-W50-30",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Karuna"
+      },
+      {
+        "id": "course-2026-W50-2",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-mouniir-jaber",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Mounir"
+      },
+      {
+        "id": "course-2026-W50-3",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-alexander-melior",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Alexander"
+      },
+      {
+        "id": "course-2026-W50-4",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-alexander-melior",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Alexander"
+      },
+      {
+        "id": "course-2026-W50-5",
+        "name": "Mittelstufe Klangyogastunde",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Pranava"
+      },
+      {
+        "id": "course-2026-W50-6",
+        "name": "Anfänger Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali"
+      },
+      {
+        "id": "course-2026-W50-7",
+        "name": "Mittelstufe Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Karuna"
+      },
+      {
+        "id": "course-2026-W50-1",
+        "name": "Hausführung",
+        "style": "Sonstiges",
+        "dayOfWeek": 5,
+        "startTime": "19:00",
+        "endTime": "19:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Pranava"
+      },
+      {
+        "id": "course-2026-W50-8",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali"
+      },
+      {
+        "id": "course-2026-W50-9",
+        "name": "Satsang Einführung",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "20:00",
+        "endTime": "20:35",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Pranava"
+      },
+      {
+        "id": "course-2026-W50-10",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Karuna"
+      },
+      {
+        "id": "course-2026-W50-11",
+        "name": "Fortgeschrittenes Pranayama",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "06:00",
+        "endTime": "06:50",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Chandrashekara"
+      },
+      {
+        "id": "course-2026-W50-12",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Nirmaya"
+      },
+      {
+        "id": "course-2026-W50-13",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali"
+      },
+      {
+        "id": "course-2026-W50-14",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Nirmaya"
+      },
+      {
+        "id": "course-2026-W50-15",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Karuna"
+      },
+      {
+        "id": "course-2026-W50-16",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-alexander-melior",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Alexander"
+      },
+      {
+        "id": "course-2026-W50-17",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Pranava"
+      },
+      {
+        "id": "course-2026-W50-18",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Hu"
+      },
+      {
+        "id": "course-2026-W50-19",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "20:00",
+        "endTime": "22:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Karuna"
+      }
+    ],
+    "createdAt": "2026-12-01T08:30:41.402Z"
   }
 ];
 
@@ -17814,8 +18215,8 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
       }
     }
 
-    // Ensure KW 46, KW 47, KW 48, and KW 49 default to draft / unapproved unless explicitly approved by user
-    if (p.targetWeekCode === '2026-W46' || p.targetWeekCode === '2026-W47' || p.targetWeekCode === '2026-W48' || p.targetWeekCode === '2026-W49') {
+    // Ensure KW 46, KW 47, KW 48, KW 49, and KW 50 default to draft / unapproved unless explicitly approved by user
+    if (p.targetWeekCode === '2026-W46' || p.targetWeekCode === '2026-W47' || p.targetWeekCode === '2026-W48' || p.targetWeekCode === '2026-W49' || p.targetWeekCode === '2026-W50') {
       if (!(p as any).manuallyApprovedByUser) {
         p.isApproved = false;
         p.status = 'draft';
@@ -18171,7 +18572,8 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
         pujaCourse.name = 'Swami Sivanandas Geburtstag Puja';
         pujaCourse.style = 'Puja';
       }
-    } else if (!isPlanProtected) {
+    } else if (!isPlanProtected && p.targetWeekCode !== '2026-W50') {
+      // Note: KW 50 is planned only up to Sunday 06.12.2026 for now (special planning starts Mon 07.12.2026)
       const walkId = `course-${p.targetWeekCode || p.id}-walk-tue`;
       const walkCourse = p.courses.find(c => c.id === walkId || (c.dayOfWeek === 2 && (c.name.toLowerCase().includes('spaziergang') || c.roomId === 'room-7')));
       if (!walkCourse && !p.deletedCourseIds?.includes(walkId)) {
@@ -18236,7 +18638,7 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
   return { plans: list, hasChanges: beforeJson !== afterJson };
 }
 
-const CURRENT_DB_VERSION = 172;
+const CURRENT_DB_VERSION = 173;
 
 // Database Actions
 export const db = {

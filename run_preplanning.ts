@@ -124,6 +124,11 @@ function planWeekWithAbsences(weekCode: string, standardCourses: any[]) {
       if (weekCode === '2026-W44' && c.dayOfWeek === 6) {
         return false;
       }
+      // KW 50: Plan only up to and including Sunday 06.12.2026 (Fri 04.12., Sat 05.12., Sun 06.12.).
+      // From Monday 07.12.2026 onwards, a special schedule will be planned separately.
+      if (weekCode === '2026-W50' && ![5, 6, 0].includes(c.dayOfWeek)) {
+        return false;
+      }
       const isPranayama = c.name.toLowerCase().includes('pranayama') || c.style.toLowerCase().includes('pranayama');
       if (isPranayama) {
         const courseDate = getLocalDateForDay(weekCode, c.dayOfWeek);
@@ -288,6 +293,15 @@ function planWeekWithAbsences(weekCode: string, standardCourses: any[]) {
     { type: "include", dayOfWeek: 5, startTime: "20:00", courseName: "Satsang", teacherId: "teacher-gen-narayani-kedenburg" },
     { type: "include", dayOfWeek: 6, startTime: "16:15", courseName: "Mittelstufe", teacherId: "teacher-karma-tanja-eichenmueller" },
     { type: "include", dayOfWeek: 0, startTime: "16:30", courseName: "Mittelstufe Ankommensstunde", teacherId: "teacher-gen-narayani-kedenburg" }
+  ] : weekCode === '2026-W50' ? [
+    { type: "include", dayOfWeek: 5, startTime: "07:00", courseName: "Geführte Meditation", teacherId: "teacher-gen-mouniir-jaber" },
+    { type: "include", dayOfWeek: 5, startTime: "07:00", courseName: "Satsang", teacherId: "teacher-gen-alexander-melior" },
+    { type: "include", dayOfWeek: 5, startTime: "19:30", courseName: "Om Namo Narayanaya", teacherId: "teacher-gen-anjali-gelzleichter" },
+    { type: "include", dayOfWeek: 6, startTime: "07:00", courseName: "Satsang", teacherId: "teacher-gen-anjali-gelzleichter" },
+    { type: "include", dayOfWeek: 6, startTime: "19:30", courseName: "Om Namo Narayanaya", teacherId: "teacher-gen-hu-buerkle" },
+    { type: "include", dayOfWeek: 0, startTime: "07:00", courseName: "Geführte Meditation", teacherId: "teacher-gen-christopher" },
+    { type: "include", dayOfWeek: 0, startTime: "07:00", courseName: "Satsang", teacherId: "teacher-gen-nirmaya-fodor" },
+    { type: "include", dayOfWeek: 0, startTime: "16:30", courseName: "Anfänger Ankommensstunde", teacherId: "teacher-gen-pranava-pauly" }
   ] : [];
 
   // Run AI Planning - CORRECT PARAMETER ORDER: runAiPlanning(courses, teachers, seminarLeaderIds, targetWeekCode, customConstraints, absences)
@@ -504,14 +518,14 @@ function getNext8WeekCodes(): string[] {
   return weeks;
 }
 
-const weeksToPlan = ["2026-W41", "2026-W42", "2026-W43", "2026-W44", "2026-W45", "2026-W46", "2026-W47", "2026-W48", "2026-W49"];
+const weeksToPlan = ["2026-W41", "2026-W42", "2026-W43", "2026-W44", "2026-W45", "2026-W46", "2026-W47", "2026-W48", "2026-W49", "2026-W50"];
 console.log(`[PREPLANNING] Planning for weeks: ${weeksToPlan.join(', ')}`);
 
 const existingWeekPlans = db.getWeekPlans();
 const results: Record<string, any[]> = {};
 for (const week of weeksToPlan) {
   const existingPlan = existingWeekPlans.find(p => p.targetWeekCode === week);
-  if (week !== "2026-W49" && existingPlan && (existingPlan.courses?.length > 0)) {
+  if (week !== "2026-W50" && existingPlan && (existingPlan.courses?.length > 0)) {
     console.log(`[PREPLANNING] Preserving existing plan for ${week} (${existingPlan.courses.length} courses).`);
     results[week] = existingPlan.courses;
   } else {
@@ -555,33 +569,33 @@ const dbPath = './rapla-frontend/src/lib/db.ts';
 if (fs.existsSync(dbPath)) {
   let dbContent = fs.readFileSync(dbPath, 'utf-8');
 
-  // Insert or update plan-pre-2026-W49
-  const w49Courses = results['2026-W49'];
-  if (w49Courses) {
-    const w49PlanCode = `  {
-    "id": "plan-pre-2026-W49",
-    "name": "Vorplanung 2026-W49 (Automatisch)",
+  // Insert or update plan-pre-2026-W50
+  const w50Courses = results['2026-W50'];
+  if (w50Courses) {
+    const w50PlanCode = `  {
+    "id": "plan-pre-2026-W50",
+    "name": "Vorplanung 2026-W50 (bis 06.12.)",
     "status": "draft",
     "isApproved": false,
     "manuallyUnapproved": true,
-    "targetWeekCode": "2026-W49",
-    "courses": ${formatPlanCoursesCode(w49Courses)},
+    "targetWeekCode": "2026-W50",
+    "courses": ${formatPlanCoursesCode(w50Courses)},
     "createdAt": "${new Date().toISOString()}"
   }`;
 
-    const existingW49Idx = dbContent.indexOf('"id": "plan-pre-2026-W49"');
-    if (existingW49Idx !== -1) {
-      const braceStart = dbContent.lastIndexOf('  {', existingW49Idx);
-      const createdIdx = dbContent.indexOf('"createdAt":', existingW49Idx);
+    const existingW50Idx = dbContent.indexOf('"id": "plan-pre-2026-W50"');
+    if (existingW50Idx !== -1) {
+      const braceStart = dbContent.lastIndexOf('  {', existingW50Idx);
+      const createdIdx = dbContent.indexOf('"createdAt":', existingW50Idx);
       const braceEnd = dbContent.indexOf('  }', createdIdx) + 3;
-      dbContent = dbContent.substring(0, braceStart) + w49PlanCode + dbContent.substring(braceEnd);
-      console.log(`[PREPLANNING] Updated existing plan-pre-2026-W49 in db.ts.`);
+      dbContent = dbContent.substring(0, braceStart) + w50PlanCode + dbContent.substring(braceEnd);
+      console.log(`[PREPLANNING] Updated existing plan-pre-2026-W50 in db.ts.`);
     } else {
       const insertMarker = '\n];\n\n\n// Cloud-aware storage';
       const insertIdx = dbContent.indexOf(insertMarker);
       if (insertIdx !== -1) {
-        dbContent = dbContent.substring(0, insertIdx) + ',\n' + w49PlanCode + dbContent.substring(insertIdx);
-        console.log(`[PREPLANNING] Appended plan-pre-2026-W49 to DEFAULT_WEEK_PLANS in db.ts.`);
+        dbContent = dbContent.substring(0, insertIdx) + ',\n' + w50PlanCode + dbContent.substring(insertIdx);
+        console.log(`[PREPLANNING] Appended plan-pre-2026-W50 to DEFAULT_WEEK_PLANS in db.ts.`);
       } else {
         console.error('[PREPLANNING] Could not find insertion marker in db.ts');
       }
@@ -599,7 +613,7 @@ if (fs.existsSync(dbPath)) {
     );
 
     fs.writeFileSync(dbPath, dbContent, 'utf-8');
-    console.log(`[PREPLANNING] rapla-frontend/src/lib/db.ts wurde erfolgreich mit KW 49 aktualisiert (CURRENT_DB_VERSION erhöht).`);
+    console.log(`[PREPLANNING] rapla-frontend/src/lib/db.ts wurde erfolgreich mit KW 50 (bis 06.12.) aktualisiert (CURRENT_DB_VERSION erhöht).`);
   }
 } else {
   console.error('[PREPLANNING] db.ts Pfad existiert nicht.');
