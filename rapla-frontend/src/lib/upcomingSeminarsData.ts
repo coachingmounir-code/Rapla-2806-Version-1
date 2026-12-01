@@ -412,7 +412,7 @@ export const NORDSEE_SEMINAR_LIST_2026_2027: UpcomingSeminarItem[] = [
     maxTN: 20,
     currentTN: 4,
     extraStat: 0,
-    leader: ''
+    leader: 'Narayani, Sarada'
   },
   {
     id: 'ns-b1-24',

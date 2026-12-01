@@ -3303,6 +3303,203 @@ export const SCHWEIGERETREAT_PRANAVA_SEMINAR: Seminar = {
   ]
 };
 
+// --- 11. 2-JAHRES-YLA: PRAKTISCHE PRÜFUNG UND SANSKRIT (NARAYANI & SARADA im RADHA KRISHNA RAUM, 04.12. – 06.12.2026) ---
+// Ausschließlich seminarinterne Einheiten (isOrange: true) aus dem Ausbildungsplan (ohne offenes Hausprogramm wie Satsang, Brunch, Abendessen oder Zimmer räumen).
+export const YLA2J_PRUEFUNG_SANSKRIT_SLOTS: SeminarSlot[] = [
+  // Freitag, 04.12.2026
+  {
+    id: 'yla2j-pruef-fr-yoga-samyama',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 0,
+    dayOfWeek: 5,
+    dayName: 'Freitag',
+    dateStr: '2026-12-04',
+    timeLabel: '16:30 - 18:00 Uhr',
+    startTime: '16:30',
+    endTime: '18:00',
+    title: 'Yogastunde mit Samyama (YLA-intern)',
+    description: '16:30 – 18:00 Uhr (statt 16:15 Uhr): Seminarinterne Yogastunde mit Samyama ausschließlich für die Teilnehmer der 2-Jahres-Yogalehrerausbildung mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'yoga'
+  },
+  {
+    id: 'yla2j-pruef-fr-begruessung',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 0,
+    dayOfWeek: 5,
+    dayName: 'Freitag',
+    dateStr: '2026-12-04',
+    timeLabel: 'Nach dem Satsang',
+    startTime: '21:15',
+    endTime: '22:00',
+    title: 'Begrüßung und Einteilung der Gruppen',
+    description: 'Vortrag/Workshop nach dem Satsang: Begrüßung und Einteilung der Gruppen mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'evening'
+  },
+
+  // Samstag, 05.12.2026
+  {
+    id: 'yla2j-pruef-sa-vortrag-samyama',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 1,
+    dayOfWeek: 6,
+    dayName: 'Samstag',
+    dateStr: '2026-12-05',
+    timeLabel: '08:15 - 08:45 Uhr',
+    startTime: '08:15',
+    endTime: '08:45',
+    title: 'Vortrag Samyama',
+    description: '08:15 – 08:45 Uhr: Vortrag Samyama mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'lecture'
+  },
+  {
+    id: 'yla2j-pruef-sa-pruefung-vormittag',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 1,
+    dayOfWeek: 6,
+    dayName: 'Samstag',
+    dateStr: '2026-12-05',
+    timeLabel: '09:00 - 11:15 Uhr',
+    startTime: '09:00',
+    endTime: '11:15',
+    title: 'Praktische Prüfung',
+    description: '09:00 – 11:15 Uhr: Praktische Prüfung (2-Jahres-YLA) mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'workshop'
+  },
+  {
+    id: 'yla2j-pruef-sa-sanskrit',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 1,
+    dayOfWeek: 6,
+    dayName: 'Samstag',
+    dateStr: '2026-12-05',
+    timeLabel: '14:30 - 16:00 Uhr',
+    startTime: '14:30',
+    endTime: '16:00',
+    title: 'Sanskrit (Wiederholung)',
+    description: '14:30 – 16:00 Uhr: Vortrag/Workshop Sanskrit (Wiederholung) mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'workshop'
+  },
+  {
+    id: 'yla2j-pruef-sa-pruefung-nachmittag',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 1,
+    dayOfWeek: 6,
+    dayName: 'Samstag',
+    dateStr: '2026-12-05',
+    timeLabel: '16:00 - 18:00 Uhr',
+    startTime: '16:00',
+    endTime: '18:00',
+    title: 'Praktische Prüfung',
+    description: '16:00 – 18:00 Uhr: Praktische Prüfung (2-Jahres-YLA) mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'workshop'
+  },
+
+  // Sonntag, 06.12.2026
+  {
+    id: 'yla2j-pruef-so-sanskrit-abschluss',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 2,
+    dayOfWeek: 0,
+    dayName: 'Sonntag',
+    dateStr: '2026-12-06',
+    timeLabel: '08:15 - 09:15 Uhr',
+    startTime: '08:15',
+    endTime: '09:15',
+    title: 'Sanskrit (Wiederholung) und Abschluss',
+    description: '08:15 – 09:15 Uhr: Vortrag/Workshop Sanskrit (Wiederholung) und Abschluss mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'lecture'
+  },
+  {
+    id: 'yla2j-pruef-so-yoga-chakra',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 2,
+    dayOfWeek: 0,
+    dayName: 'Sonntag',
+    dateStr: '2026-12-06',
+    timeLabel: '09:30 - 11:00 Uhr',
+    startTime: '09:30',
+    endTime: '11:00',
+    title: 'Yogastunde mit Chakra Konzentration und Buchstaben der Blütenblätter',
+    description: '09:30 – 11:00 Uhr: Seminarinterne Yogastunde mit Chakra Konzentration und Buchstaben der Blütenblätter mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'yoga'
+  },
+  {
+    id: 'yla2j-pruef-so-abschlussworkshop',
+    seminarId: 'sem-2026-12-04-we-yla2j-pruefung',
+    dayIndex: 2,
+    dayOfWeek: 0,
+    dayName: 'Sonntag',
+    dateStr: '2026-12-06',
+    timeLabel: '12:30 - 14:30 Uhr',
+    startTime: '12:30',
+    endTime: '14:30',
+    title: 'Abschlussworkshop',
+    description: '12:30 – 14:30 Uhr: Abschlussworkshop (2-Jahres-YLA Praktische Prüfung & Sanskrit) mit Narayani und Sarada im Radha Krishna Raum.',
+    isOrange: true,
+    roomName: 'Radha Krishna Raum',
+    roomId: 'room-2',
+    teacher: 'Narayani, Sarada',
+    category: 'departure'
+  }
+];
+
+export const YLA2J_PRUEFUNG_SANSKRIT_SEMINAR: Seminar = {
+  id: 'sem-2026-12-04-we-yla2j-pruefung',
+  title: '2-Jahres-YLA Praktische Prüfung, Samyama, Wiederholung Sanskrit',
+  shortTitle: '2J-YLA Praktische Prüfung (WE)',
+  subtitle: 'Fr. 04.12. bis So. 06.12.2026',
+  leader: 'Narayani, Sarada',
+  roomName: 'Radha Krishna Raum',
+  roomId: 'room-2',
+  color: '#0284c7',
+  startDate: '2026-12-04',
+  endDate: '2026-12-06',
+  startDayName: 'Freitag',
+  endDayName: 'Sonntag',
+  weeks: ['2026-W49', '2026-W50'],
+  type: 'seminar',
+  isBlueprint: false,
+  slots: YLA2J_PRUEFUNG_SANSKRIT_SLOTS,
+  notes: [
+    'Yogalehrer/innen Ausbildungswochenende 2-jährig im 2. Jahr: Praktische Prüfung und Sanskrit.',
+    'Seminarleitung: Narayani und Sarada · Raum: Radha Krishna Raum.',
+    'Die Yogastunde am Freitag findet bereits um 16:30 Uhr (statt 16:15 Uhr) seminarintern ausschließlich für die YLA-Teilnehmer statt.',
+    'Bitte Karmayoga nicht vergessen!'
+  ]
+};
+
 // --- CORE ASHRAM SEMINAR ROOMS (matching RoomOccupancyView) ---
 export const SEMINAR_ROOMS = [
   { id: 'room-2', name: 'Radha Krishna Raum', shortName: 'Radha Krishna', icon: '🟠' },
@@ -3700,7 +3897,6 @@ const NORDSEE_CALENDAR_SEMINAR_SEEDS: NordseeSeminarSeed[] = [
   { id: 'sem-2026-11-29-fewo-offen', title: 'Yoga Ferienwoche', shortTitle: 'Yoga Ferienwoche', startDate: '2026-11-29', endDate: '2026-12-04', isWE: false, leader: 'Offen' },
   { id: 'sem-2026-11-29-yinthai', title: 'YinThai – Erfahre deine innere Stille', shortTitle: 'YinThai – Innere Stille', startDate: '2026-11-29', endDate: '2026-12-04', isWE: false, leader: 'Cara Osterholzer', colorIndex: 2 },
   { id: 'sem-2026-12-04-we-intro', title: 'Yoga und Meditation Einführung', shortTitle: 'Yoga & Meditation (WE)', startDate: '2026-12-04', endDate: '2026-12-06', isWE: true, leader: 'Offen', colorIndex: 0 },
-  { id: 'sem-2026-12-04-we-yla2j-pruefung', title: '2-Jahres-YLA Praktische Prüfung, Samyama, Wiederholung Sanskrit', shortTitle: '2J-YLA Praktische Prüfung (WE)', startDate: '2026-12-04', endDate: '2026-12-06', isWE: true, leader: 'Offen', colorIndex: 4 },
   { id: 'sem-2026-12-04-we-beckenboden', title: 'Yoga für den Beckenboden', shortTitle: 'Yoga Beckenboden (WE)', startDate: '2026-12-04', endDate: '2026-12-06', isWE: true, leader: 'Parashakti Küttner', colorIndex: 3 }
 ];
 
@@ -3718,7 +3914,8 @@ export const DEFAULT_SEMINARS: Seminar[] = [
   ERKAN_FEWO_SEMINAR,
   YOGA_PILATES_CARINA_SEMINAR,
   BEATE_FEWO_SEMINAR,
-  SCHWEIGERETREAT_PRANAVA_SEMINAR
+  SCHWEIGERETREAT_PRANAVA_SEMINAR,
+  YLA2J_PRUEFUNG_SANSKRIT_SEMINAR
 ];
 
 // Helper to get all seminars
@@ -3729,7 +3926,7 @@ export function getRegisteredSeminars(): Seminar[] {
     if (!raw) return JSON.parse(JSON.stringify(DEFAULT_SEMINARS));
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      const upgradedIds = new Set(['sem-2026-11-20-we-pilates', 'sem-2026-11-22-fewo-beate', 'sem-2026-11-22-schweigeretreat']);
+      const upgradedIds = new Set(['sem-2026-11-20-we-pilates', 'sem-2026-11-22-fewo-beate', 'sem-2026-11-22-schweigeretreat', 'sem-2026-12-04-we-yla2j-pruefung']);
       const existingIds = new Set<string>();
       const merged = parsed.map((s: Seminar) => {
         existingIds.add(s.id);

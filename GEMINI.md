@@ -32,6 +32,9 @@ Bitte bei zukünftigen Zuweisungen und Planungen entsprechend beachten!
     - **Schweigeretreat an der Nordsee (Pranava, 22.–27.11.)**: Ist dem **Hanuman-Raum (`room-3`)** zugewiesen (konkrete Slots bleiben zunächst offen und können später nachgepflegt werden).
     - **Tanja in KW 48**: Übernimmt am Freitag (20.11., 09:15 Uhr Anfänger) und am Samstag (21.11., 16:15 Uhr Mittelstufe) jeweils eine Yogastunde.
     - **Narayani in KW 48**: Übernimmt am Freitag (20.11., 20:00 Uhr) den Abend-Satsang sowie am Sonntag (22.11., 16:30 Uhr) die Mittelstufe Ankommensstunde.
+  - Speziell für **KW 50 (04.12. – 06.12.2026; Spezialplanung ab 07.12. folgt separat)**:
+    - **2-Jahres-YLA Praktische Prüfung, Samyama, Wiederholung Sanskrit (Narayani & Sarada, 04.–06.12.)**: Findet im **Radha Krishna Raum (`room-2`)** statt (ausschließlich seminarinterne Einheiten übernommen: Fr 16:30–18:00 Yogastunde mit Samyama [YLA-intern, ab 16:30 statt 16:15] & nach dem Satsang Begrüßung/Gruppeneinteilung; Sa 08:15–08:45 Vortrag Samyama, 09:00–11:15 Praktische Prüfung, 14:30–16:00 Sanskrit Wiederholung, 16:00–18:00 Praktische Prüfung; So 08:15–09:15 Sanskrit Wiederholung & Abschluss, 09:30–11:00 Yogastunde Chakra Konzentration/Blütenblätter, 12:30–14:30 Abschlussworkshop).
+    - **Raumausweichungen offener Yogastunden (04.–06.12.)**: Die durch die YLA im Radha Krishna Raum blockierten offenen Anfängerstunden (Fr 16:30, Sa 09:15, Sa 16:15, So 09:15) weichen automatisch auf den **Sitaram-Raum (`room-4`)** aus. Ab Sonntag 14:30 Uhr ist der Radha Krishna Raum wieder frei für die 16:30 Uhr Ankommensstunde.
 
 # Sevaka-Regeln
 - Teresa: Bis auf weiteres komplett herausgenommen (wird für keine Stunden oder Dienste eingeteilt).

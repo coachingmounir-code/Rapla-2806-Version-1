@@ -16814,7 +16814,7 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
         "dayOfWeek": 0,
         "startTime": "09:15",
         "endTime": "11:00",
-        "roomId": "room-2",
+        "roomId": "room-4",
         "teacherId": "teacher-gen-anjali-gelzleichter",
         "isAiPlanned": true,
         "status": "draft",
@@ -16970,7 +16970,7 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
         "dayOfWeek": 5,
         "startTime": "16:30",
         "endTime": "18:00",
-        "roomId": "room-2",
+        "roomId": "room-4",
         "teacherId": "teacher-gen-anjali-gelzleichter",
         "isAiPlanned": true,
         "status": "draft",
@@ -17087,7 +17087,7 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
         "dayOfWeek": 6,
         "startTime": "09:15",
         "endTime": "11:00",
-        "roomId": "room-2",
+        "roomId": "room-4",
         "teacherId": "teacher-gen-nirmaya-fodor",
         "isAiPlanned": false,
         "status": "draft",
@@ -17113,7 +17113,7 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
         "dayOfWeek": 6,
         "startTime": "16:15",
         "endTime": "18:00",
-        "roomId": "room-2",
+        "roomId": "room-4",
         "teacherId": "teacher-gen-alexander-melior",
         "isAiPlanned": true,
         "status": "draft",
@@ -17159,7 +17159,7 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
         "teacherName": "Karuna"
       }
     ],
-    "createdAt": "2026-12-01T08:30:41.402Z"
+    "createdAt": "2026-12-01T09:16:45.682Z"
   }
 ];
 
@@ -18166,7 +18166,14 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
                existingC.teacherName !== defC.teacherName ||
                existingC.name !== defC.name ||
                existingC.roomId !== defC.roomId);
-            if (hasRemovedTeacher || isStaleW45Preplan || isStaleW49Preplan) {
+            const isStaleW50Preplan =
+              plan.targetWeekCode === '2026-W50' &&
+              (!existingC.lastEditedAt || existingC.lastEditedAt < '2026-12-01T10:25:00.000Z') &&
+              (existingC.teacherId !== defC.teacherId ||
+               existingC.teacherName !== defC.teacherName ||
+               existingC.name !== defC.name ||
+               existingC.roomId !== defC.roomId);
+            if (hasRemovedTeacher || isStaleW45Preplan || isStaleW49Preplan || isStaleW50Preplan) {
               existingC.teacherId = defC.teacherId;
               if (defC.teacherName) {
                 existingC.teacherName = defC.teacherName;
@@ -18638,7 +18645,7 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
   return { plans: list, hasChanges: beforeJson !== afterJson };
 }
 
-const CURRENT_DB_VERSION = 173;
+const CURRENT_DB_VERSION = 174;
 
 // Database Actions
 export const db = {
@@ -18787,9 +18794,16 @@ export const db = {
                 }
                 let semMutated = false;
                 for (const defSem of DEFAULT_SEMINARS) {
-                  if (!baseSeminars.some(s => s.id === defSem.id)) {
+                  const existingIdx = baseSeminars.findIndex(s => s.id === defSem.id);
+                  if (existingIdx === -1) {
                     baseSeminars.push(JSON.parse(JSON.stringify(defSem)));
                     semMutated = true;
+                  } else {
+                    const existingSem = baseSeminars[existingIdx];
+                    if ((!existingSem.roomId && defSem.roomId) || (existingSem.isBlueprint && !defSem.isBlueprint)) {
+                      baseSeminars[existingIdx] = JSON.parse(JSON.stringify(defSem));
+                      semMutated = true;
+                    }
                   }
                 }
                 const reconciledSemStr = JSON.stringify(baseSeminars);
