@@ -1243,12 +1243,15 @@ export function validateAssignment(
     }
   }
 
-  if (tRules && tRules.maxAnfaengerYogaPerWeek !== undefined && tRules.maxAnfaengerYogaPerWeek !== null && isYogaClassForSevaka && courseNameLower.includes('anfänger')) {
+  // Chandrashekara / Anjali / onlyMittelstufeYoga rule: Only Mittelstufen yoga classes (or Mittelstufe variations like Mantrayogastunde) allowed
+  const isOnlyMittelstufe = teacherNameLower.includes('chandrashekara') || teacherNameLower.includes('anjali') || (tRules && tRules.onlyMittelstufeYoga) || teacher.rules?.onlyMittelstufeYoga;
+
+  if (!isOnlyMittelstufe && tRules && tRules.maxAnfaengerYogaPerWeek !== undefined && tRules.maxAnfaengerYogaPerWeek !== null && isYogaClassForSevaka && (courseNameLower.includes('anfänger') || courseNameLower.includes('anfaenger'))) {
     const anfaengerYogaCount = otherSevakaAssignments.filter(c => {
       const cName = c.name.toLowerCase();
       const cStyle = c.style.toLowerCase();
       const cIsYoga = !cName.includes('meditation') && !cName.includes('medi.') && !cStyle.includes('meditation') && !cName.includes('satsang') && !cName.includes('om namo') && !cName.includes('narayanaya');
-      return cIsYoga && cName.includes('anfänger');
+      return cIsYoga && (cName.includes('anfänger') || cName.includes('anfaenger'));
     }).length + 1;
     if (anfaengerYogaCount > tRules.maxAnfaengerYogaPerWeek) {
       conflicts.push({
@@ -1258,13 +1261,15 @@ export function validateAssignment(
     }
   }
 
-  // Chandrashekara / onlyMittelstufeYoga rule: Only Mittelstufen yoga classes allowed
-  const isOnlyMittelstufe = teacherNameLower.includes('chandrashekara') || (tRules && tRules.onlyMittelstufeYoga) || teacher.rules?.onlyMittelstufeYoga;
   if (isOnlyMittelstufe && isYogaClassForSevaka && !isPranayamaForSevaka) {
-    if (!courseNameLower.includes('mittelstufe')) {
+    const isExplicitAnfaenger = courseNameLower.includes('anfänger') || courseNameLower.includes('anfaenger');
+    const isMittelstufeOrVariation =
+      !isExplicitAnfaenger &&
+      (courseNameLower.includes('mittelstufe') || courseNameLower.includes('mantra'));
+    if (!isMittelstufeOrVariation) {
       conflicts.push({
         type: 'hard',
-        message: `${teacher.name} unterrichtet ausschließlich Mittelstufen-Yogastunden (keine Anfänger-Yogastunden).`
+        message: `${teacher.name} unterrichtet ausschließlich Mittelstufen-Yogastunden bzw. Mittelstufen-Variationen (z. B. Mantrayogastunde) und darf nicht automatisch für Anfänger-Yogastunden eingeplant werden (Ausnahmen nur manuell).`
       });
     }
   }
@@ -1407,7 +1412,11 @@ export function runAiPlanning(
         adjustRoomsForRules(tempLayout, teachers, targetWeekCode);
         const adjustedCourse = tempLayout.find(x => x.id === c.id)!;
         const conflicts = validateAssignment(teacherToCheck, adjustedCourse, tempLayout, seminarLeaderIds, targetWeekCode, teachers, absences);
-        const hasHardConflict = isAbsent || conflicts.some(conf => conf.type === 'hard');
+        const hardConflicts = conflicts.filter(conf => conf.type === 'hard');
+        const blockingHardConflicts = c.isManuallyEdited
+          ? hardConflicts.filter(conf => !conf.message.includes('unterrichtet ausschließlich Mittelstufen-Yogastunden'))
+          : hardConflicts;
+        const hasHardConflict = isAbsent || blockingHardConflicts.length > 0;
 
         if (hasHardConflict) {
           const reason = absence ? `${absence.type}${absence.note ? ` (${absence.note})` : ''}` : 'Abwesenheit / Konflikt';
@@ -1456,7 +1465,12 @@ export function runAiPlanning(
     const adjustedCourse = tempLayout.find(x => x.id === c.id)!;
 
     const conflicts = validateAssignment(teacher, adjustedCourse, tempLayout, seminarLeaderIds, targetWeekCode, teachers, absences);
-    const hasHardConflict = conflicts.some(conf => conf.type === 'hard');
+    const hardConflicts = conflicts.filter(conf => conf.type === 'hard');
+    // Respect explicit manual override of the Mittelstufe-only rule unless another hard conflict (e.g. Seva-frei/absence) applies
+    const blockingHardConflicts = c.isManuallyEdited
+      ? hardConflicts.filter(conf => !conf.message.includes('unterrichtet ausschließlich Mittelstufen-Yogastunden'))
+      : hardConflicts;
+    const hasHardConflict = blockingHardConflicts.length > 0;
     if (hasHardConflict) {
       const dayNames = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
       const dayName = dayNames[c.dayOfWeek] || c.dayOfWeek.toString();
@@ -1515,7 +1529,7 @@ export function runAiPlanning(
     if (da !== dbDay) return da - dbDay;
     const timeCmp = a.startTime.localeCompare(b.startTime);
     if (timeCmp !== 0) return timeCmp;
-    // At the same time slot, plan Mittelstufe before Anfänger so Mittelstufe specialists (Narayani, Chandrashekara) take Mittelstufe
+    // At the same time slot, plan Mittelstufe before Anfänger so Mittelstufe specialists (Narayani, Chandrashekara, Anjali) take Mittelstufe
     const aIsMittel = a.name.toLowerCase().includes('mittelstufe') ? 0 : 1;
     const bIsMittel = b.name.toLowerCase().includes('mittelstufe') ? 0 : 1;
     return aIsMittel - bIsMittel;

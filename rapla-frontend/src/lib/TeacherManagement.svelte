@@ -56,6 +56,7 @@
   let ruleWeekendAsBackupOnly = $state(false);
   let ruleNoYogaOnWeekend = $state(false);
   let rulePrefersMittelstufe = $state(false);
+  let ruleOnlyMittelstufeYoga = $state(false);
   let ruleCustomCourseNamesText = $state('');
   let ruleAvailability = $state<TimeSlot[]>([]);
   
@@ -137,6 +138,7 @@
     ruleWeekendAsBackupOnly = false;
     ruleNoYogaOnWeekend = false;
     rulePrefersMittelstufe = false;
+    ruleOnlyMittelstufeYoga = false;
     ruleCustomCourseNamesText = '';
     ruleAvailability = [
       { day: 1, start: '08:00', end: '22:00' },
@@ -180,6 +182,7 @@
     ruleWeekendAsBackupOnly = !!teacher.rules.weekendAsBackupOnly;
     ruleNoYogaOnWeekend = !!teacher.rules.noYogaOnWeekend;
     rulePrefersMittelstufe = !!teacher.rules.prefersMittelstufe;
+    ruleOnlyMittelstufeYoga = !!teacher.rules.onlyMittelstufeYoga;
     ruleCustomCourseNamesText = (teacher.rules.customCourseNames || [])
       .map(c => `${c.originalName}: ${c.customName}`)
       .join(', ');
@@ -242,6 +245,9 @@
           weekendAsBackupOnly: ruleWeekendAsBackupOnly,
           noYogaOnWeekend: ruleNoYogaOnWeekend,
           prefersMittelstufe: rulePrefersMittelstufe,
+          onlyMittelstufeYoga: ruleOnlyMittelstufeYoga,
+          maxAnfaengerYogaPerWeek: ruleOnlyMittelstufeYoga ? 0 : editingTeacher?.rules.maxAnfaengerYogaPerWeek,
+          noConsecutiveYogaDays: editingTeacher?.rules.noConsecutiveYogaDays,
           customCourseNames: customCourseNames.length > 0 ? customCourseNames : undefined,
           availability: ruleAvailability
         }
@@ -623,6 +629,10 @@
               <label class="checkbox-chip-label">
                 <input type="checkbox" bind:checked={rulePrefersMittelstufe} />
                 <span>Bevorzugt Mittelstufe</span>
+              </label>
+              <label class="checkbox-chip-label">
+                <input type="checkbox" bind:checked={ruleOnlyMittelstufeYoga} />
+                <span>Nur Mittelstufe (keine Anfänger)</span>
               </label>
             </div>
           </div>

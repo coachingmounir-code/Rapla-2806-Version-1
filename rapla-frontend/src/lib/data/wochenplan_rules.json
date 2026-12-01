@@ -123,7 +123,7 @@
       "maxMorningSatsangsPerWeek": 2,
       "maxYogaClassesPerWeek": 2,
       "maxOnnPerWeek": 1,
-      "maxAnfaengerYogaPerWeek": null,
+      "maxAnfaengerYogaPerWeek": 0,
       "isYogaTeacher": true,
       "canLeadSatsang": true,
       "canLeadPranayama": false,
@@ -133,7 +133,8 @@
       "noTwoYogaSameDay": true,
       "weekendAfternoonOnly": false,
       "weekendAsBackupOnly": false,
-      "prefersMittelstufe": false,
+      "prefersMittelstufe": true,
+      "onlyMittelstufeYoga": true,
       "customCourseNames": [],
       "availabilityRestrictions": [
         {

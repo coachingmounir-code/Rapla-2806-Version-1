@@ -17687,6 +17687,13 @@ function normalizeTeachersList(rawTeachers: Teacher[], plansForAutoHeal?: WeekPl
           .sort((a, b) => a.day !== b.day ? a.day - b.day : a.start.localeCompare(b.start));
       }
 
+      // Anjali rules (exclusively Mittelstufe yoga classes / Mittelstufe variations like Mantrayogastunde; never auto-planned for Anfänger)
+      if (nameLower.includes('anjali') || t.id === 'teacher-gen-anjali-gelzleichter') {
+        t.rules.onlyMittelstufeYoga = true;
+        t.rules.prefersMittelstufe = true;
+        t.rules.maxAnfaengerYogaPerWeek = 0;
+      }
+
       const correctYogaTeacher = !['teresa', 'hu', 'mounir', 'mouniir', 'adam', 'satyam', 'suryani', 'christopher'].some(n => nameLower.includes(n));
       if (t.isYogaTeacher !== correctYogaTeacher) {
         t.isYogaTeacher = correctYogaTeacher;

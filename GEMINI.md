@@ -73,6 +73,10 @@ Bitte bei zukünftigen Zuweisungen und Planungen entsprechend beachten!
   - Alle bisherigen nicht einplanbaren Slots und Zeiten bleiben unverändert bestehen (u. a. dienstags & freitags frei, montags ab 12:00 Uhr und mittwochs bis 12:00 Uhr nicht einplanbar).
   - Vom **12.12.2026 bis 27.12.2026** zusätzlich **Sonntag vormittags** (vor 12:00 Uhr) nicht einplanbar.
   - Vom **08.12.2026 bis 13.03.2027** zusätzlich **Dienstagabends** (ab 18:00 Uhr) nicht einplanbar.
+- Anjali:
+  - Darf automatisch **nie für Anfänger-Yogastunden** eingeplant werden.
+  - Unterrichtet ausschließlich **Mittelstufen-Yogastunden** bzw. entsprechende Variationen (z. B. *Mittelstufe Mantrayogastunde* / *Mantra-Yogastunde* als Mittelstufe).
+  - Ausnahmen sind ausschließlich zulässig, wenn sie manuell eingestellt werden.
 
 # YL-Schulungen
 - Termine finden donnerstags oder samstags jeweils von 15:00 bis 18:00 Uhr im Tripura-Raum statt.
