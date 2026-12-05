@@ -39,6 +39,32 @@
 		}
 	});
 
+	function triggerSafeVersionReload() {
+		if (typeof window === 'undefined') return;
+		try {
+			const now = Date.now();
+			const last = parseInt(sessionStorage.getItem('rapla_version_reload_ts') || '0', 10);
+			if (now - last < 30000) return;
+			sessionStorage.setItem('rapla_version_reload_ts', String(now));
+		} catch {}
+		if (typeof (window as any).__raplaTriggerFreshReload === 'function') {
+			(window as any).__raplaTriggerFreshReload();
+		} else {
+			const url = new URL(window.location.href);
+			url.searchParams.set('_r', String(Date.now()));
+			window.location.replace(url.toString());
+		}
+	}
+
+	// On read-only /wochenplan tabs (where users stay on the same route and switch weeks via buttons),
+	// automatically reload cleanly when a new deployment is detected so they never stay on stale code.
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		if (updated.current && page.url.pathname.startsWith('/wochenplan')) {
+			triggerSafeVersionReload();
+		}
+	});
+
 	let showTeachersDropdown = $state(false);
 	let showScheduleDropdown = $state(false);
 	let mobileMenuOpen = $state(false);
@@ -120,6 +146,8 @@
 				(userRole === 'team' && page.url.pathname.startsWith('/wochenplan')))
 	);
 
+	let hasTriggeredInitialRoleSync = false;
+
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 
@@ -136,21 +164,28 @@
 		userRole = storedRole;
 
 		if (!storedRole) {
+			hasTriggeredInitialRoleSync = false;
 			clearStoredUserRole();
 			if (path !== '/login') {
 				safeRedirect('/login');
 			}
-		} else if (storedRole === 'team') {
-			if (path.startsWith('/seminare')) {
-				safeRedirect('/wochenplan?tab=seminare');
-			} else if (!path.startsWith('/wochenplan') && path !== '/login') {
-				safeRedirect('/wochenplan');
+		} else {
+			if (!hasTriggeredInitialRoleSync) {
+				hasTriggeredInitialRoleSync = true;
+				syncData(false);
 			}
-		} else if (storedRole === 'admin' || storedRole === 'viewer') {
-			if (path === '/login') {
-				safeRedirect('/');
-			} else if (storedRole === 'viewer' && path.startsWith('/admin-todos')) {
-				safeRedirect('/');
+			if (storedRole === 'team') {
+				if (path.startsWith('/seminare')) {
+					safeRedirect('/wochenplan?tab=seminare');
+				} else if (!path.startsWith('/wochenplan') && path !== '/login') {
+					safeRedirect('/wochenplan');
+				}
+			} else if (storedRole === 'admin' || storedRole === 'viewer') {
+				if (path === '/login') {
+					safeRedirect('/');
+				} else if (storedRole === 'viewer' && path.startsWith('/admin-todos')) {
+					safeRedirect('/');
+				}
 			}
 		}
 		authChecked = true;
@@ -159,12 +194,19 @@
 
 	let isSyncing = $state(false);
 
-	async function syncData() {
+	async function syncData(force = true) {
 		if (isSyncing) return;
 		isSyncing = true;
 		try {
+			if (force) {
+				const hasNewVersion = await updated.check().catch(() => false);
+				if (hasNewVersion && page.url.pathname.startsWith('/wochenplan')) {
+					triggerSafeVersionReload();
+					return;
+				}
+			}
 			const db = await getDb();
-			await db.syncWithServerAndCloud();
+			await db.syncWithServerAndCloud({ force });
 		} catch (e) {
 			console.error('Failed to sync data:', e);
 		} finally {

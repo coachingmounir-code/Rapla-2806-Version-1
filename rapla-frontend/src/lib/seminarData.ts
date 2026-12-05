@@ -17,7 +17,7 @@ export interface SeminarSlot {
   roomId?: string;   // 'room-4' for Sitaram
   teacher?: string;  // 'Narayani Kedenburg'
   locationHint?: string; // e.g. "Treffpunkt: Eingang"
-  category: 'lecture' | 'yoga' | 'meditation' | 'satsang' | 'meal' | 'afternoon' | 'evening' | 'departure';
+  category: 'lecture' | 'yoga' | 'meditation' | 'satsang' | 'meal' | 'afternoon' | 'evening' | 'departure' | 'workshop';
 }
 
 export interface Seminar {

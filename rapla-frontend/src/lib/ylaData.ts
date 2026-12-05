@@ -284,13 +284,24 @@ export function setYlaAssignment(weekNumber: number, dayCol: string, rowNumber: 
     const jsonStr = JSON.stringify(custom);
     localStorage.setItem(STORAGE_KEY, jsonStr);
 
-    // Asynchronously push to Supabase Cloud so all users & devices get this assignment
-    if (supabase) {
-      supabase.from('app_state').upsert({ key: STORAGE_KEY, value: jsonStr })
-        .then(({ error }) => {
-          if (error) console.error('Failed to sync YLA assignment to cloud:', error);
-        });
-    }
+    // Asynchronously push to Cloud via same-origin proxy (with direct Supabase fallback) so all users & Wi-Fi networks stay synced
+    fetch(`/api/cloud-state?_t=${Date.now()}`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: STORAGE_KEY, value: jsonStr })
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      })
+      .catch(() => {
+        if (supabase) {
+          supabase.from('app_state').upsert({ key: STORAGE_KEY, value: jsonStr }, { onConflict: 'key' })
+            .then(({ error }) => {
+              if (error) console.error('Failed to sync YLA assignment to cloud:', error);
+            });
+        }
+      });
 
     window.dispatchEvent(new CustomEvent('yla-assignment-changed', { detail: { weekNumber, dayCol, rowNumber, teacherName: normalized } }));
     window.dispatchEvent(new CustomEvent('rapla-data-synced'));

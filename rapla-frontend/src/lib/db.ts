@@ -17402,10 +17402,167 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
 // Cloud-aware storage
 const inMemoryStore: Record<string, any> = {};
 let cloudInitialized = false;
-let cloudSyncPromise: Promise<void> | null = null;
+let cloudSyncPromise: Promise<boolean> | null = null;
 let lastCloudSyncTime = 0;
+let lastCloudSyncOk = false;
+let lastCloudSyncAt = 0;
+let lastCloudSyncError: string | null = null;
+let lastCloudSyncSource: 'proxy' | 'supabase' | null = null;
+let lastSyncedHashes: Record<string, string> = {};
 const inFlightUpserts = new Map<string, Promise<boolean>>();
 const inFlightTaskTokens = new Map<string, object>();
+
+const CLOUD_PROXY_TIMEOUT_MS = 10000;
+const CLOUD_META_TIMEOUT_MS = 7000;
+
+function emitSyncStatusEvent(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent('rapla-sync-status', {
+      detail: {
+        ok: lastCloudSyncOk,
+        lastSyncAt: lastCloudSyncAt,
+        error: lastCloudSyncError,
+        source: lastCloudSyncSource,
+        initialized: cloudInitialized
+      }
+    })
+  );
+}
+
+async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeoutMs = CLOUD_PROXY_TIMEOUT_MS): Promise<any> {
+  const attempt = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        ...init,
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          ...(init.headers || {})
+        },
+        signal: controller.signal
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(`Unerwartete Antwort im WLAN (${res.status}) – evtl. Gäste-WLAN-Anmeldeseite aktiv`);
+      }
+      const data = await res.json();
+      if (!res.ok || data?.ok === false) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    return await attempt();
+  } catch (firstErr) {
+    await new Promise((r) => setTimeout(r, 300));
+    return await attempt();
+  }
+}
+
+async function fetchCloudStateViaProxy(
+  keys?: string[]
+): Promise<{ rows: Array<{ key: string; value: string }>; hashes?: Record<string, string> } | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams();
+    params.set('_t', String(Date.now()));
+    if (keys && keys.length > 0) {
+      params.set('keys', keys.join(','));
+    }
+    const payload = await fetchJsonWithTimeout(`/api/cloud-state?${params.toString()}`, { method: 'GET' }, CLOUD_PROXY_TIMEOUT_MS);
+    if (payload?.ok && Array.isArray(payload.rows)) {
+      return { rows: payload.rows, hashes: payload.hashes };
+    }
+    return null;
+  } catch (err) {
+    console.warn('[CloudSync] Same-origin proxy GET failed, will try direct Supabase fallback:', err);
+    return null;
+  }
+}
+
+async function fetchCloudMetaViaProxy(): Promise<Record<string, string> | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const payload = await fetchJsonWithTimeout(`/api/cloud-state?meta=1&_t=${Date.now()}`, { method: 'GET' }, CLOUD_META_TIMEOUT_MS);
+    if (payload?.ok && payload.hashes && typeof payload.hashes === 'object') {
+      return payload.hashes as Record<string, string>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchCloudRowsAuthoritative(
+  keys?: string[]
+): Promise<{ rows: Array<{ key: string; value: string }>; hashes?: Record<string, string>; source: 'proxy' | 'supabase' } | null> {
+  // 1. Primary: Same-origin anti-cache SvelteKit API proxy (immune to external Wi-Fi blocking/caching of supabase.co)
+  const proxyResult = await fetchCloudStateViaProxy(keys);
+  if (proxyResult && proxyResult.rows.length > 0) {
+    return { ...proxyResult, source: 'proxy' };
+  }
+
+  // 2. Fallback: Direct Supabase REST client
+  if (supabase) {
+    try {
+      let query = supabase.from('app_state').select('*');
+      if (keys && keys.length > 0) {
+        query = query.in('key', keys);
+      }
+      const { data, error } = await query;
+      if (!error && Array.isArray(data) && data.length > 0) {
+        return { rows: data as Array<{ key: string; value: string }>, source: 'supabase' };
+      }
+      if (error) {
+        console.warn('[CloudSync] Direct Supabase fallback returned error:', error);
+      }
+    } catch (err) {
+      console.warn('[CloudSync] Direct Supabase fallback failed:', err);
+    }
+  }
+
+  return null;
+}
+
+async function upsertCloudRowResilient(key: string, value: string): Promise<boolean> {
+  // 1. Primary: Same-origin API proxy (works reliably even in restricted external Wi-Fi networks)
+  if (typeof window !== 'undefined') {
+    try {
+      const payload = await fetchJsonWithTimeout(
+        `/api/cloud-state?_t=${Date.now()}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, value })
+        },
+        CLOUD_PROXY_TIMEOUT_MS
+      );
+      if (payload?.ok) {
+        if (payload.hash) {
+          lastSyncedHashes[key] = payload.hash;
+        }
+        return true;
+      }
+    } catch (proxyErr) {
+      console.warn(`[CloudSync] Proxy POST failed for ${key}, trying direct Supabase:`, proxyErr);
+    }
+  }
+
+  // 2. Fallback: Direct Supabase client
+  if (supabase) {
+    const { error } = await supabase.from('app_state').upsert({ key, value }, { onConflict: 'key' });
+    if (!error) return true;
+    console.error(`Failed to sync ${key} to cloud`, error);
+  }
+  return false;
+}
 
 const PENDING_SYNC_STORAGE_KEY = 'rapla_pending_sync_keys';
 
@@ -17483,7 +17640,11 @@ if (typeof window !== 'undefined' && !(window as any).__rapla_storage_listener_a
   // Automatically re-sync with cloud when user switches back to this tab/browser or regains connectivity
   const triggerVisibilitySync = () => {
     if (document.visibilityState === 'visible' && Date.now() - lastCloudSyncTime > 2000) {
-      db.initializeCloudSync().catch(() => {});
+      if (!lastCloudSyncOk) {
+        db.initializeCloudSync({ force: true }).catch(() => {});
+      } else {
+        db.checkCloudUpdates().catch(() => {});
+      }
     }
   };
   document.addEventListener('visibilitychange', triggerVisibilitySync);
@@ -17497,8 +17658,7 @@ if (typeof window !== 'undefined' && !(window as any).__rapla_storage_listener_a
       (window as any).__rapla_realtime_channel = null;
       (window as any).__rapla_realtime_connected = false;
     }
-    cloudSyncPromise = null;
-    db.initializeCloudSync().catch(() => {});
+    db.initializeCloudSync({ force: true }).catch(() => {});
   });
 }
 
@@ -17545,12 +17705,11 @@ function isReadOnlyUserRole(): boolean {
 }
 
 async function upsertKeyToCloud(key: string, serializedValue: string): Promise<boolean> {
-  if (!supabase) return true;
+  if (!supabase && typeof window === 'undefined') return true;
   if (key === 'rapla_week_plans' && isReadOnlyUserRole()) {
     clearKeyPendingSync(key);
     return true;
   }
-  const client = supabase;
   const previousTask = inFlightUpserts.get(key);
   const currentToken = {};
   inFlightTaskTokens.set(key, currentToken);
@@ -17564,15 +17723,12 @@ async function upsertKeyToCloud(key: string, serializedValue: string): Promise<b
       }
       let finalValueToUpsert = serializedValue;
 
-      // For rapla_week_plans, ALWAYS perform an atomic Read-Merge-Write against Supabase
+      // For rapla_week_plans, ALWAYS perform an atomic Read-Merge-Write against Cloud
       // so a stale tab or device can NEVER overwrite newer course edits in the cloud
       if (key === 'rapla_week_plans') {
         try {
-          const { data: remoteRow, error: fetchErr } = await client
-            .from('app_state')
-            .select('value')
-            .eq('key', 'rapla_week_plans')
-            .maybeSingle();
+          const fetched = await fetchCloudRowsAuthoritative(['rapla_week_plans']);
+          const remoteRow = fetched?.rows?.find((r) => r.key === 'rapla_week_plans');
 
           // Always incorporate the latest in-memory plans in case another local edit occurred while awaiting network
           let latestLocalPlans: WeekPlan[] = JSON.parse(serializedValue);
@@ -17581,7 +17737,7 @@ async function upsertKeyToCloud(key: string, serializedValue: string): Promise<b
             latestLocalPlans = combinedLocal;
           }
 
-          if (!fetchErr && remoteRow?.value) {
+          if (remoteRow?.value) {
             const remotePlans: WeekPlan[] = JSON.parse(remoteRow.value);
             const { plans: merged } = mergeWeekPlansLists(remotePlans, latestLocalPlans, true);
             const { plans: reconciled } = reconcilePlansWithDefaults(merged);
@@ -17601,13 +17757,10 @@ async function upsertKeyToCloud(key: string, serializedValue: string): Promise<b
         }
       } else if (key === 'rapla_teachers') {
         try {
-          const { data: remoteRow, error: fetchErr } = await client
-            .from('app_state')
-            .select('value')
-            .eq('key', 'rapla_teachers')
-            .maybeSingle();
+          const fetched = await fetchCloudRowsAuthoritative(['rapla_teachers']);
+          const remoteRow = fetched?.rows?.find((r) => r.key === 'rapla_teachers');
 
-          if (!fetchErr && remoteRow?.value) {
+          if (remoteRow?.value) {
             const remoteTeachers: Teacher[] = JSON.parse(remoteRow.value);
             const localTeachers: Teacher[] = JSON.parse(serializedValue);
             const { teachers: reconciled } = reconcileTeachersWithCloud(localTeachers, remoteTeachers, true);
@@ -17624,9 +17777,8 @@ async function upsertKeyToCloud(key: string, serializedValue: string): Promise<b
         }
       }
 
-      const { error } = await client.from('app_state').upsert({ key, value: finalValueToUpsert }, { onConflict: 'key' });
-      if (error) {
-        console.error(`Failed to sync ${key} to cloud`, error);
+      const ok = await upsertCloudRowResilient(key, finalValueToUpsert);
+      if (!ok) {
         return false;
       }
       clearKeyPendingSync(key);
@@ -18167,8 +18319,9 @@ export function mergeWeekPlansLists(
   incomingPlans: WeekPlan[],
   allowIncomingEdits: boolean
 ): { plans: WeekPlan[]; hasMergedFromIncoming: boolean } {
-  const hasIncomingManualEdits = Array.isArray(incomingPlans) && incomingPlans.some(p => p.hasManualEdits || p.isManualOnly || p.courses?.some(c => c.isManuallyEdited));
-  if ((!allowIncomingEdits && !hasIncomingManualEdits) || !incomingPlans || incomingPlans.length === 0) {
+  // CRITICAL: When allowIncomingEdits is false (e.g. read-only team/viewer role or device without unsynced local writes),
+  // NEVER merge stale localStorage back over the authoritative cloud plans.
+  if (!allowIncomingEdits || !Array.isArray(incomingPlans) || incomingPlans.length === 0) {
     return { plans: JSON.parse(JSON.stringify(basePlans || [])), hasMergedFromIncoming: false };
   }
 
@@ -18938,20 +19091,30 @@ const CURRENT_DB_VERSION = 175;
 export const db = {
   getStored,
   setStored,
-  initializeCloudSync: async (): Promise<void> => {
-    if (typeof window === 'undefined' || !supabase) return;
+  getCloudSyncStatus: () => ({
+    ok: lastCloudSyncOk,
+    lastSyncAt: lastCloudSyncAt,
+    error: lastCloudSyncError,
+    source: lastCloudSyncSource,
+    initialized: cloudInitialized
+  }),
+  initializeCloudSync: async (options?: { force?: boolean }): Promise<boolean> => {
+    if (typeof window === 'undefined') return false;
+    if (options?.force) {
+      cloudSyncPromise = null;
+    }
     if (cloudSyncPromise) {
       return await cloudSyncPromise;
     }
 
-    let guardedPromise: Promise<void> | null = null;
-    const activePromise = (async () => {
+    let guardedPromise: Promise<boolean> | null = null;
+    const activePromise = (async (): Promise<boolean> => {
       try {
         // Flush pending debounce timers for non-plan keys; for rapla_week_plans, let the read-merge-write below handle it
         for (const [key, timer] of Object.entries(syncDebounceTimers)) {
           clearTimeout(timer);
           delete syncDebounceTimers[key];
-          if (key !== 'rapla_week_plans' && inMemoryStore[key] !== undefined) {
+          if (key !== 'rapla_week_plans' && inMemoryStore[key] !== undefined && !isReadOnlyUserRole()) {
             await upsertKeyToCloud(key, JSON.stringify(inMemoryStore[key]));
           }
         }
@@ -18964,12 +19127,15 @@ export const db = {
           ]);
         }
 
-        const { data, error } = await supabase.from('app_state').select('*');
+        const fetched = await fetchCloudRowsAuthoritative();
         lastCloudSyncTime = Date.now();
 
-        if (!error && data && data.length > 0) {
+        if (fetched && fetched.rows.length > 0) {
+          const data = fetched.rows;
+          const wasPreviouslySynced = lastCloudSyncOk;
           let changed = false;
           const pendingKeys = getPendingSyncKeys();
+          const readOnly = isReadOnlyUserRole();
           const hadLocalPlansInStorage = safeStorageGet('rapla_week_plans') !== null;
           const hadLocalTeachersInStorage = safeStorageGet('rapla_teachers') !== null;
 
@@ -18978,29 +19144,37 @@ export const db = {
           if (deletedTeachersRow?.value) {
             try {
               const remDeleted: string[] = JSON.parse(deletedTeachersRow.value);
-              const locDeleted = getStored<string[]>('rapla_deleted_teacher_ids', []);
+              const locDeleted = !readOnly && pendingKeys.has('rapla_deleted_teacher_ids')
+                ? getStored<string[]>('rapla_deleted_teacher_ids', [])
+                : [];
               const mergedDeleted = Array.from(new Set([...locDeleted, ...(Array.isArray(remDeleted) ? remDeleted : [])]));
               const mergedDeletedStr = JSON.stringify(mergedDeleted);
-              if (safeStorageGet('rapla_deleted_teacher_ids') !== mergedDeletedStr) {
+              const prevMemStr = inMemoryStore['rapla_deleted_teacher_ids'] !== undefined ? JSON.stringify(inMemoryStore['rapla_deleted_teacher_ids']) : null;
+              if (safeStorageGet('rapla_deleted_teacher_ids') !== mergedDeletedStr || prevMemStr !== mergedDeletedStr) {
                 safeStorageSet('rapla_deleted_teacher_ids', mergedDeletedStr);
                 changed = true;
               }
               inMemoryStore['rapla_deleted_teacher_ids'] = mergedDeleted;
+              if (fetched.hashes?.['rapla_deleted_teacher_ids']) {
+                lastSyncedHashes['rapla_deleted_teacher_ids'] = fetched.hashes['rapla_deleted_teacher_ids'];
+              }
             } catch {}
           }
 
           for (const row of data) {
             try {
+              if (!row?.key || typeof row.value !== 'string') continue;
               if (row.key === 'rapla_deleted_teacher_ids') continue;
+
+              const prevMemStr = inMemoryStore[row.key] !== undefined ? JSON.stringify(inMemoryStore[row.key]) : null;
 
               if (row.key === 'rapla_week_plans') {
                 const remotePlans: WeekPlan[] = JSON.parse(row.value);
-                const localPlans = hadLocalPlansInStorage
+                const isPendingLocalPlans = pendingKeys.has('rapla_week_plans');
+                const allowLocalPlanEdits = hadLocalPlansInStorage && isPendingLocalPlans && !readOnly;
+                const localPlans = allowLocalPlanEdits
                   ? getStored<WeekPlan[]>('rapla_week_plans', DEFAULT_WEEK_PLANS)
                   : [];
-                const isPendingLocalPlans = pendingKeys.has('rapla_week_plans');
-                const hasLocalManualEdits = Array.isArray(localPlans) && localPlans.some(p => p.hasManualEdits || p.isManualOnly || p.courses?.some(c => c.isManuallyEdited));
-                const allowLocalPlanEdits = hadLocalPlansInStorage && (isPendingLocalPlans || hasLocalManualEdits) && !isReadOnlyUserRole();
 
                 const { plans: merged, hasMergedFromIncoming: needsCloudPush } = mergeWeekPlansLists(
                   remotePlans,
@@ -19013,35 +19187,35 @@ export const db = {
                 const mergedStr = JSON.stringify(reconciled);
 
                 const currentStr = safeStorageGet('rapla_week_plans');
-                if (currentStr !== mergedStr) {
+                if (currentStr !== mergedStr || prevMemStr !== mergedStr) {
                   changed = true;
                   safeStorageSet('rapla_week_plans', mergedStr);
                 }
                 inMemoryStore['rapla_week_plans'] = reconciled;
                 safeStorageSet('rapla_db_version', CURRENT_DB_VERSION.toString());
 
-                if ((needsCloudPush || (reconciledChanged && !isReadOnlyUserRole())) && supabase) {
+                if ((needsCloudPush || (reconciledChanged && !readOnly)) && !readOnly) {
                   await upsertKeyToCloud('rapla_week_plans', mergedStr);
                 } else {
                   clearKeyPendingSync('rapla_week_plans');
                 }
               } else if (row.key === 'rapla_teachers') {
                 const remoteTeachers: Teacher[] = JSON.parse(row.value);
-                const localTeachers = hadLocalTeachersInStorage
+                const allowLocalNew = hadLocalTeachersInStorage && pendingKeys.has('rapla_teachers') && !readOnly;
+                const localTeachers = allowLocalNew
                   ? getStored<Teacher[]>('rapla_teachers', DEFAULT_TEACHERS)
                   : [];
-                const allowLocalNew = hadLocalTeachersInStorage && pendingKeys.has('rapla_teachers');
                 const { teachers: reconciled } = reconcileTeachersWithCloud(localTeachers, remoteTeachers, allowLocalNew);
 
                 const reconciledStr = JSON.stringify(reconciled);
                 const currentStr = safeStorageGet('rapla_teachers');
-                if (currentStr !== reconciledStr) {
+                if (currentStr !== reconciledStr || prevMemStr !== reconciledStr) {
                   changed = true;
                   safeStorageSet('rapla_teachers', reconciledStr);
                 }
                 inMemoryStore['rapla_teachers'] = reconciled;
 
-                if (reconciledStr !== row.value && supabase && !isReadOnlyUserRole()) {
+                if (reconciledStr !== row.value && !readOnly) {
                   await upsertKeyToCloud('rapla_teachers', reconciledStr);
                 } else {
                   clearKeyPendingSync('rapla_teachers');
@@ -19058,12 +19232,12 @@ export const db = {
                 }
                 const roomsStr = JSON.stringify(remoteRooms);
                 const currentStr = safeStorageGet('rapla_rooms');
-                if (currentStr !== roomsStr) {
+                if (currentStr !== roomsStr || prevMemStr !== roomsStr) {
                   changed = true;
                   safeStorageSet('rapla_rooms', roomsStr);
                 }
                 inMemoryStore['rapla_rooms'] = remoteRooms;
-                if (roomsStr !== row.value && supabase && !isReadOnlyUserRole()) {
+                if (roomsStr !== row.value && !readOnly) {
                   await upsertKeyToCloud('rapla_rooms', roomsStr);
                 } else {
                   clearKeyPendingSync('rapla_rooms');
@@ -19071,7 +19245,7 @@ export const db = {
               } else if (row.key === 'rapla_seminars') {
                 const existingRaw = safeStorageGet(row.key);
                 let baseSeminars: Seminar[] = [];
-                if (pendingKeys.has(row.key) && existingRaw !== null) {
+                if (pendingKeys.has(row.key) && existingRaw !== null && !readOnly) {
                   baseSeminars = JSON.parse(existingRaw);
                 } else {
                   baseSeminars = JSON.parse(row.value);
@@ -19094,19 +19268,19 @@ export const db = {
                   }
                 }
                 const reconciledSemStr = JSON.stringify(baseSeminars);
-                if (existingRaw !== reconciledSemStr) {
+                if (existingRaw !== reconciledSemStr || prevMemStr !== reconciledSemStr) {
                   changed = true;
                   safeStorageSet('rapla_seminars', reconciledSemStr);
                 }
                 inMemoryStore['rapla_seminars'] = baseSeminars;
-                if ((semMutated || (pendingKeys.has(row.key) && reconciledSemStr !== row.value)) && supabase && !isReadOnlyUserRole()) {
+                if ((semMutated || (pendingKeys.has(row.key) && reconciledSemStr !== row.value)) && !readOnly) {
                   await upsertKeyToCloud('rapla_seminars', reconciledSemStr);
                 } else {
                   clearKeyPendingSync('rapla_seminars');
                 }
               } else {
                 const existingRaw = safeStorageGet(row.key);
-                if (pendingKeys.has(row.key) && existingRaw !== null) {
+                if (pendingKeys.has(row.key) && existingRaw !== null && !readOnly) {
                   const localVal = existingRaw;
                   if (localVal !== row.value) {
                     await upsertKeyToCloud(row.key, localVal);
@@ -19114,28 +19288,43 @@ export const db = {
                     clearKeyPendingSync(row.key);
                   }
                 } else {
-                  const currentStr = existingRaw;
-                  if (currentStr !== row.value) {
+                  if (existingRaw !== row.value || prevMemStr !== row.value) {
                     changed = true;
                     safeStorageSet(row.key, row.value);
                   }
                   inMemoryStore[row.key] = JSON.parse(row.value);
+                  clearKeyPendingSync(row.key);
                   if (row.key === 'rapla_yla_assignments') {
                     window.dispatchEvent(new CustomEvent('yla-assignment-changed'));
                   }
                 }
               }
+
+              if (fetched.hashes?.[row.key]) {
+                lastSyncedHashes[row.key] = fetched.hashes[row.key];
+              }
             } catch (e) {
               console.error('Error processing row in initializeCloudSync:', row.key, e);
             }
           }
+
           cloudInitialized = true;
-          if (changed) {
-            window.dispatchEvent(new CustomEvent('rapla-data-synced'));
+          lastCloudSyncOk = true;
+          lastCloudSyncAt = Date.now();
+          lastCloudSyncError = null;
+          lastCloudSyncSource = fetched.source;
+          emitSyncStatusEvent();
+
+          if (changed || !wasPreviouslySynced) {
+            window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: fetched.source } }));
             window.dispatchEvent(new CustomEvent('yla-assignment-changed'));
           }
         } else {
           cloudInitialized = true;
+          lastCloudSyncOk = false;
+          lastCloudSyncError = 'Keine Verbindung zum Cloud-Server im aktuellen WLAN. Es wird ggf. ein älterer zwischengespeicherter Stand angezeigt.';
+          emitSyncStatusEvent();
+          return false;
         }
 
         // Setup Realtime sync so updates across all connected team/admin devices reflect immediately
@@ -19151,31 +19340,34 @@ export const db = {
                     if (inFlightUpserts.has(key) || syncDebounceTimers[key]) return;
 
                     const current = safeStorageGet(key);
-                    if (current !== val) {
+                    const prevMemStr = inMemoryStore[key] !== undefined ? JSON.stringify(inMemoryStore[key]) : null;
+                    if (current !== val || prevMemStr !== val) {
                       if (key === 'rapla_week_plans') {
                         const remotePlans: WeekPlan[] = JSON.parse(val);
-                        const currentLocalPlans = inMemoryStore[key] || (current ? JSON.parse(current) : []);
+                        const allowLocal = !isReadOnlyUserRole() && getPendingSyncKeys().has('rapla_week_plans');
+                        const currentLocalPlans = allowLocal ? (inMemoryStore[key] || (current ? JSON.parse(current) : [])) : [];
                         const { plans: merged } = mergeWeekPlansLists(
                           remotePlans,
                           Array.isArray(currentLocalPlans) ? currentLocalPlans : [],
-                          !isReadOnlyUserRole()
+                          allowLocal
                         );
                         const { plans: reconciled } = reconcilePlansWithDefaults(merged);
                         const reconciledStr = JSON.stringify(reconciled);
-                        if (current === reconciledStr) return;
+                        if (current === reconciledStr && prevMemStr === reconciledStr) return;
                         safeStorageSet(key, reconciledStr);
                         inMemoryStore[key] = reconciled;
                       } else if (key === 'rapla_teachers') {
                         const remoteTeachers: Teacher[] = JSON.parse(val);
                         const { teachers: reconciled } = reconcileTeachersWithCloud([], remoteTeachers, false);
                         const reconciledStr = JSON.stringify(reconciled);
-                        if (current === reconciledStr) return;
+                        if (current === reconciledStr && prevMemStr === reconciledStr) return;
                         safeStorageSet(key, reconciledStr);
                         inMemoryStore[key] = reconciled;
                       } else {
                         safeStorageSet(key, val);
                         inMemoryStore[key] = JSON.parse(val);
                       }
+                      delete lastSyncedHashes[key];
                       if (key === 'rapla_yla_assignments') {
                         window.dispatchEvent(new CustomEvent('yla-assignment-changed'));
                       }
@@ -19204,9 +19396,14 @@ export const db = {
             console.error('Failed to subscribe to realtime app_state changes:', subErr);
           }
         }
-      } catch (e) {
+        return true;
+      } catch (e: any) {
         console.error('Failed to initialize cloud sync', e);
         cloudInitialized = true;
+        lastCloudSyncOk = false;
+        lastCloudSyncError = e?.message || 'Fehler beim Abrufen der aktuellen Daten aus der Cloud';
+        emitSyncStatusEvent();
+        return false;
       } finally {
         if (cloudSyncPromise === guardedPromise) {
           cloudSyncPromise = null;
@@ -19216,14 +19413,17 @@ export const db = {
 
     guardedPromise = Promise.race([
       activePromise,
-      new Promise<void>((resolve) =>
+      new Promise<boolean>((resolve) =>
         setTimeout(() => {
           if (cloudSyncPromise === guardedPromise) {
             cloudSyncPromise = null;
           }
           cloudInitialized = true;
-          resolve();
-        }, 15000)
+          lastCloudSyncOk = false;
+          lastCloudSyncError = 'Zeitüberschreitung bei der Cloud-Synchronisation im aktuellen WLAN.';
+          emitSyncStatusEvent();
+          resolve(false);
+        }, 18000)
       )
     ]);
     cloudSyncPromise = guardedPromise;
@@ -20042,7 +20242,7 @@ export const db = {
     }
   },
 
-  syncWithServerAndCloud: async (): Promise<{ success: boolean; message: string }> => {
+  syncWithServerAndCloud: async (options?: { force?: boolean }): Promise<{ success: boolean; message: string }> => {
     if (typeof window === 'undefined') return { success: false, message: 'Nicht im Browser' };
     try {
       const timestamp = Date.now();
@@ -20069,9 +20269,9 @@ export const db = {
         }
       };
 
-      // 1. FIRST: Sync Supabase cloud state (Week plans, YLA assignments, teachers, rooms, sevafrei, etc.)
-      // Supabase is the single authoritative source of truth across all devices.
-      await db.initializeCloudSync();
+      // 1. FIRST: Sync cloud state via same-origin proxy (with direct Supabase fallback)
+      // Cloud is the single authoritative source of truth across all devices & Wi-Fi networks.
+      const cloudOk = await db.initializeCloudSync({ force: options?.force ?? true });
 
       // 2. Fallback: Only seed absences from server JSON if cloud & local sevafrei are completely empty
       const currentAbsences = db.getSevafrei();
@@ -20089,7 +20289,7 @@ export const db = {
                   updated = true;
                 }
               }
-              if (updated) {
+              if (updated && !isReadOnlyUserRole()) {
                 await setStored('rapla_sevafrei', mergedAbsences, true);
               }
             }
@@ -20107,6 +20307,15 @@ export const db = {
       // 4. Dispatch events so all active components (Wochenplan, YLA, Team views, Teachers) update immediately
       window.dispatchEvent(new CustomEvent('rapla-data-synced'));
       window.dispatchEvent(new CustomEvent('yla-assignment-changed'));
+
+      if (!cloudOk) {
+        return {
+          success: false,
+          message:
+            lastCloudSyncError ||
+            'Cloud-Synchronisation im aktuellen WLAN fehlgeschlagen. Bitte WLAN-Verbindung prüfen und erneut versuchen.'
+        };
+      }
       return { success: true, message: 'Daten erfolgreich synchronisiert' };
     } catch (err: any) {
       console.error('Sync error:', err);
@@ -20116,54 +20325,114 @@ export const db = {
 
   syncDatabase: (): void => {
     if (typeof window !== 'undefined') {
-      db.syncWithServerAndCloud().then(() => {
+      db.syncWithServerAndCloud({ force: true }).then(() => {
         window.dispatchEvent(new CustomEvent('rapla-data-synced'));
       });
     }
   },
 
   checkCloudUpdates: async (): Promise<boolean> => {
-    if (typeof window === 'undefined' || !supabase) return false;
+    if (typeof window === 'undefined') return false;
     try {
-      const { data, error } = await supabase.from('app_state').select('*');
-      if (error || !data || data.length === 0) return false;
+      let rowsToApply: Array<{ key: string; value: string }> | null = null;
+      let latestHashes: Record<string, string> | undefined;
+      let syncSource: 'proxy' | 'supabase' = 'proxy';
+
+      // 1. Ultra-lightweight hash check (~400 bytes) via same-origin anti-cache proxy
+      const metaHashes = await fetchCloudMetaViaProxy();
+      if (metaHashes) {
+        const changedKeys = Object.keys(metaHashes).filter(
+          (k) => lastSyncedHashes[k] !== metaHashes[k] || inMemoryStore[k] === undefined
+        );
+        if (changedKeys.length === 0) {
+          lastCloudSyncOk = true;
+          lastCloudSyncAt = Date.now();
+          lastCloudSyncError = null;
+          lastCloudSyncSource = 'proxy';
+          emitSyncStatusEvent();
+          return false;
+        }
+        const partial = await fetchCloudStateViaProxy(changedKeys);
+        if (partial && partial.rows.length > 0) {
+          rowsToApply = partial.rows;
+          latestHashes = { ...metaHashes, ...(partial.hashes || {}) };
+          syncSource = 'proxy';
+        }
+      }
+
+      // 2. Fallback: full authoritative fetch (proxy or direct Supabase)
+      if (!rowsToApply) {
+        const fetched = await fetchCloudRowsAuthoritative();
+        if (!fetched || fetched.rows.length === 0) {
+          lastCloudSyncOk = false;
+          lastCloudSyncError = 'Keine Verbindung zum Cloud-Server im aktuellen WLAN.';
+          emitSyncStatusEvent();
+          return false;
+        }
+        rowsToApply = fetched.rows;
+        latestHashes = fetched.hashes;
+        syncSource = fetched.source;
+      }
+
+      const readOnly = isReadOnlyUserRole();
+      const pendingKeys = getPendingSyncKeys();
       let changed = false;
-      for (const row of data) {
-        if (!row.key || !row.value) continue;
+
+      for (const row of rowsToApply) {
+        if (!row?.key || typeof row.value !== 'string') continue;
+        if (inFlightUpserts.has(row.key) || syncDebounceTimers[row.key]) continue;
+        if (!readOnly && pendingKeys.has(row.key)) continue;
+
         const currentStr = safeStorageGet(row.key);
-        if (currentStr !== row.value) {
-          if (row.key === 'rapla_week_plans') {
-            const remotePlans: WeekPlan[] = JSON.parse(row.value);
-            const { plans: reconciled } = reconcilePlansWithDefaults(remotePlans);
-            const recStr = JSON.stringify(reconciled);
-            if (currentStr !== recStr) {
-              changed = true;
-              safeStorageSet(row.key, recStr);
-              inMemoryStore[row.key] = reconciled;
-            }
-          } else if (row.key === 'rapla_teachers') {
-            const remoteTeachers: Teacher[] = JSON.parse(row.value);
-            const { teachers: reconciled } = reconcileTeachersWithCloud([], remoteTeachers, false);
-            const recStr = JSON.stringify(reconciled);
-            if (currentStr !== recStr) {
-              changed = true;
-              safeStorageSet(row.key, recStr);
-              inMemoryStore[row.key] = reconciled;
-            }
-          } else {
+        const prevMemStr = inMemoryStore[row.key] !== undefined ? JSON.stringify(inMemoryStore[row.key]) : null;
+
+        if (row.key === 'rapla_week_plans') {
+          const remotePlans: WeekPlan[] = JSON.parse(row.value);
+          const { plans: reconciled } = reconcilePlansWithDefaults(remotePlans);
+          const recStr = JSON.stringify(reconciled);
+          if (currentStr !== recStr || prevMemStr !== recStr) {
+            changed = true;
+            safeStorageSet(row.key, recStr);
+            inMemoryStore[row.key] = reconciled;
+          }
+        } else if (row.key === 'rapla_teachers') {
+          const remoteTeachers: Teacher[] = JSON.parse(row.value);
+          const { teachers: reconciled } = reconcileTeachersWithCloud([], remoteTeachers, false);
+          const recStr = JSON.stringify(reconciled);
+          if (currentStr !== recStr || prevMemStr !== recStr) {
+            changed = true;
+            safeStorageSet(row.key, recStr);
+            inMemoryStore[row.key] = reconciled;
+          }
+        } else {
+          if (currentStr !== row.value || prevMemStr !== row.value) {
             changed = true;
             safeStorageSet(row.key, row.value);
             try { inMemoryStore[row.key] = JSON.parse(row.value); } catch {}
           }
         }
+
+        if (latestHashes?.[row.key]) {
+          lastSyncedHashes[row.key] = latestHashes[row.key];
+        }
       }
+
+      lastCloudSyncOk = true;
+      lastCloudSyncAt = Date.now();
+      lastCloudSyncError = null;
+      lastCloudSyncSource = syncSource;
+      emitSyncStatusEvent();
+
       if (changed) {
-        window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: 'cloud-poll' } }));
+        window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: `cloud-poll-${syncSource}` } }));
         window.dispatchEvent(new CustomEvent('yla-assignment-changed'));
       }
       return changed;
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Check cloud updates error:', e);
+      lastCloudSyncOk = false;
+      lastCloudSyncError = e?.message || 'Fehler beim Prüfen auf Cloud-Updates';
+      emitSyncStatusEvent();
       return false;
     }
   },

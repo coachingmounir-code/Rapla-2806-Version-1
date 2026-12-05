@@ -23,7 +23,7 @@
   } from '$lib/seminarData';
   import nataraja from '$lib/assets/nataraja.jpg';
   import sivanandaImg from '$lib/assets/sivananda.png';
-  import { page } from '$app/state';
+  import { page, updated } from '$app/state';
   import { goto } from '$app/navigation';
   import { getStoredUserRole, clearStoredUserRole } from '$lib/authRole';
 
@@ -451,14 +451,29 @@
       isFullscreen = !!document.fullscreenElement;
     };
 
-    // Immediate background cloud sync to ensure freshest data from Supabase
-    db.syncWithServerAndCloud().then(() => {
+    // Immediate background cloud sync to ensure freshest data from Cloud (via same-origin anti-cache proxy)
+    db.syncWithServerAndCloud({ force: true }).then((res) => {
+      if (res.success) {
+        cloudSyncWarning = null;
+      } else {
+        cloudSyncWarning = res.message || 'Cloud-Daten konnten im aktuellen WLAN nicht geladen werden.';
+      }
       if (!userManuallyChangedWeek) {
         weekPlans = db.getWeekPlans();
         currentWeekOffset = findDefaultApprovedWeekOffset(weekPlans);
       }
       loadData();
     });
+
+    const handleSyncStatus = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail) return;
+      if (detail.ok) {
+        cloudSyncWarning = null;
+      } else if (detail.initialized && detail.error) {
+        cloudSyncWarning = detail.error;
+      }
+    };
 
     const handleSync = () => {
       weekPlans = db.getWeekPlans();
@@ -470,6 +485,7 @@
 
     const handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        updated.check().catch(() => {});
         db.checkCloudUpdates().then((hasChanged) => {
           if (hasChanged) {
             handleSync();
@@ -481,6 +497,7 @@
     window.addEventListener('keydown', handleKeydown);
     window.addEventListener('storage', handleSync);
     window.addEventListener('rapla-data-synced', handleSync);
+    window.addEventListener('rapla-sync-status', handleSyncStatus);
     window.addEventListener('yla-assignment-changed', handleSync);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleVisibilityChange);
@@ -493,6 +510,7 @@
       window.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('storage', handleSync);
       window.removeEventListener('rapla-data-synced', handleSync);
+      window.removeEventListener('rapla-sync-status', handleSyncStatus);
       window.removeEventListener('yla-assignment-changed', handleSync);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleVisibilityChange);
@@ -505,18 +523,35 @@
 
   let isSyncing = $state(false);
   let syncFeedback = $state<string | null>(null);
+  let syncFeedbackIsError = $state(false);
+  let cloudSyncWarning = $state<string | null>(null);
 
   async function handleHeaderSync() {
     if (isSyncing) return;
     isSyncing = true;
     try {
-      await db.syncWithServerAndCloud();
+      const hasNewAppVersion = await updated.check().catch(() => false);
+      if (hasNewAppVersion && typeof (window as any).__raplaTriggerFreshReload === 'function') {
+        (window as any).__raplaTriggerFreshReload();
+        return;
+      }
+      const res = await db.syncWithServerAndCloud({ force: true });
       loadData();
-      syncFeedback = '✅ Daten erfolgreich synchronisiert!';
-      setTimeout(() => { syncFeedback = null; }, 3500);
+      if (res.success) {
+        cloudSyncWarning = null;
+        syncFeedbackIsError = false;
+        syncFeedback = '✅ Aktueller Stand erfolgreich synchronisiert!';
+        setTimeout(() => { syncFeedback = null; }, 3500);
+      } else {
+        cloudSyncWarning = res.message;
+        syncFeedbackIsError = true;
+        syncFeedback = '⚠️ ' + res.message;
+        setTimeout(() => { syncFeedback = null; }, 6000);
+      }
     } catch (e: any) {
-      syncFeedback = '❌ Fehler: ' + (e?.message || '');
-      setTimeout(() => { syncFeedback = null; }, 4000);
+      syncFeedbackIsError = true;
+      syncFeedback = '❌ Fehler: ' + (e?.message || 'Verbindung fehlgeschlagen');
+      setTimeout(() => { syncFeedback = null; }, 5000);
     } finally {
       isSyncing = false;
     }
@@ -1076,10 +1111,24 @@
     </div>
   </header>
 
+  {#if cloudSyncWarning}
+    <div style="margin-bottom: 1rem; padding: 0.85rem 1.25rem; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; border-radius: 10px; font-weight: 500; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; box-shadow: 0 2px 6px rgba(234,88,12,0.08);">
+      <span>⚠️ <strong>Hinweis:</strong> {cloudSyncWarning}</span>
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <button type="button" onclick={handleHeaderSync} disabled={isSyncing} style="padding: 0.4rem 0.85rem; background: #ea580c; color: #fff; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.85rem;">
+          🔄 Erneut synchronisieren
+        </button>
+        <button type="button" onclick={() => { if (typeof (window as any).__raplaTriggerFreshReload === 'function') { (window as any).__raplaTriggerFreshReload(); } else { window.location.reload(); } }} style="padding: 0.4rem 0.85rem; background: #ffffff; color: #9a3412; border: 1px solid #fdba74; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.85rem;">
+          Neu laden
+        </button>
+      </div>
+    </div>
+  {/if}
+
   {#if syncFeedback}
-    <div style="margin-bottom: 1.5rem; padding: 0.75rem 1.25rem; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; border-radius: 8px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+    <div style="margin-bottom: 1.5rem; padding: 0.75rem 1.25rem; background: {syncFeedbackIsError ? '#fef2f2' : '#ecfdf5'}; border: 1px solid {syncFeedbackIsError ? '#fca5a5' : '#6ee7b7'}; color: {syncFeedbackIsError ? '#991b1b' : '#065f46'}; border-radius: 8px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
       <span>{syncFeedback}</span>
-      <button type="button" onclick={() => { syncFeedback = null; }} style="background: none; border: none; font-size: 1.1rem; cursor: pointer; color: #065f46;">✕</button>
+      <button type="button" onclick={() => { syncFeedback = null; }} style="background: none; border: none; font-size: 1.1rem; cursor: pointer; color: {syncFeedbackIsError ? '#991b1b' : '#065f46'};">✕</button>
     </div>
   {/if}
 

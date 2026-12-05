@@ -352,6 +352,10 @@
 
   onMount(() => {
     loadData();
+    db.syncWithServerAndCloud({ force: false }).then(() => {
+      refreshUpcomingSeminarsState();
+      loadData();
+    });
 
     const refreshClock = () => {
       nowTick = Date.now();
@@ -1556,10 +1560,15 @@
     if (isSyncing) return;
     isSyncing = true;
     try {
-      await db.syncWithServerAndCloud();
+      const res = await db.syncWithServerAndCloud({ force: true });
       loadData();
-      syncFeedback = '✅ Daten erfolgreich synchronisiert! Alle manuellen Änderungen bleiben erhalten.';
-      setTimeout(() => { syncFeedback = null; }, 3500);
+      if (res.success) {
+        syncFeedback = '✅ Daten erfolgreich synchronisiert! Alle manuellen Änderungen bleiben erhalten.';
+        setTimeout(() => { syncFeedback = null; }, 3500);
+      } else {
+        syncFeedback = '⚠️ ' + (res.message || 'Synchronisation fehlgeschlagen');
+        setTimeout(() => { syncFeedback = null; }, 6000);
+      }
     } catch (e: any) {
       syncFeedback = '❌ Fehler beim Synchronisieren: ' + (e?.message || '');
       setTimeout(() => { syncFeedback = null; }, 4000);
