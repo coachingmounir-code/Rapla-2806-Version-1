@@ -1458,6 +1458,230 @@ export const OPEN_DAY_2026_W44_SATURDAY_COURSES: Course[] = [
   }
 ];
 
+// Spezialplanung 07.12. – 12.12.2026 (Mo, Di, Do in KW 50; Fr, Sa in KW 51; Mi 09.12. komplett frei)
+// Alle Termine ohne Lehrerzuweisung (manuelle Besetzung)
+export const SPECIAL_2026_W50_DEC_COURSES: Course[] = [
+  // Montag, 07.12.2026 (dayOfWeek: 1)
+  {
+    "id": "course-2026-W50-spec-mon-yoga",
+    "name": "Yogastunde",
+    "style": "Hatha",
+    "dayOfWeek": 1,
+    "startTime": "13:00",
+    "endTime": "14:30",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W50-spec-mon-onn",
+    "name": "Om Namo Narayanaya",
+    "style": "Meditation",
+    "dayOfWeek": 1,
+    "startTime": "19:30",
+    "endTime": "20:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W50-spec-mon-satsang",
+    "name": "Satsang",
+    "style": "Meditation",
+    "dayOfWeek": 1,
+    "startTime": "20:00",
+    "endTime": "21:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  // Dienstag, 08.12.2026 (dayOfWeek: 2)
+  {
+    "id": "course-2026-W50-spec-tue-yoga",
+    "name": "Yogastunde",
+    "style": "Hatha",
+    "dayOfWeek": 2,
+    "startTime": "13:00",
+    "endTime": "14:30",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W50-spec-tue-onn",
+    "name": "Om Namo Narayanaya",
+    "style": "Meditation",
+    "dayOfWeek": 2,
+    "startTime": "19:30",
+    "endTime": "20:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W50-spec-tue-satsang",
+    "name": "Satsang",
+    "style": "Meditation",
+    "dayOfWeek": 2,
+    "startTime": "20:00",
+    "endTime": "21:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  // Mittwoch, 09.12.2026 (dayOfWeek: 3) -> komplett frei (keine Termine)
+  // Donnerstag, 10.12.2026 (dayOfWeek: 4)
+  {
+    "id": "course-2026-W50-spec-thu-yoga",
+    "name": "Yogastunde",
+    "style": "Hatha",
+    "dayOfWeek": 4,
+    "startTime": "13:00",
+    "endTime": "14:30",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W50-spec-thu-onn",
+    "name": "Om Namo Narayanaya",
+    "style": "Meditation",
+    "dayOfWeek": 4,
+    "startTime": "19:30",
+    "endTime": "20:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W50-spec-thu-satsang",
+    "name": "Satsang",
+    "style": "Meditation",
+    "dayOfWeek": 4,
+    "startTime": "20:00",
+    "endTime": "21:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  }
+];
+
+export const SPECIAL_2026_W51_DEC_COURSES: Course[] = [
+  // Freitag, 11.12.2026 (dayOfWeek: 5)
+  {
+    "id": "course-2026-W51-spec-fri-yoga",
+    "name": "Yogastunde",
+    "style": "Hatha",
+    "dayOfWeek": 5,
+    "startTime": "13:00",
+    "endTime": "14:30",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W51-spec-fri-onn",
+    "name": "Om Namo Narayanaya",
+    "style": "Meditation",
+    "dayOfWeek": 5,
+    "startTime": "19:30",
+    "endTime": "20:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W51-spec-fri-satsang",
+    "name": "Satsang",
+    "style": "Meditation",
+    "dayOfWeek": 5,
+    "startTime": "20:00",
+    "endTime": "21:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  // Samstag, 12.12.2026 (dayOfWeek: 6)
+  {
+    "id": "course-2026-W51-spec-sat-yoga",
+    "name": "Yogastunde",
+    "style": "Hatha",
+    "dayOfWeek": 6,
+    "startTime": "13:00",
+    "endTime": "14:30",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W51-spec-sat-onn",
+    "name": "Om Namo Narayanaya",
+    "style": "Meditation",
+    "dayOfWeek": 6,
+    "startTime": "19:30",
+    "endTime": "20:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  },
+  {
+    "id": "course-2026-W51-spec-sat-satsang",
+    "name": "Satsang",
+    "style": "Meditation",
+    "dayOfWeek": 6,
+    "startTime": "20:00",
+    "endTime": "22:00",
+    "roomId": "room-2",
+    "teacherId": null,
+    "isAiPlanned": false,
+    "status": "draft",
+    "isFixedAgreement": false,
+    "fixedAgreementRemoved": true
+  }
+];
+
 const DEFAULT_WEEK_PLANS: WeekPlan[] = [
   {
     "id": "plan-template-1",
@@ -16762,7 +16986,7 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
   },
   {
     "id": "plan-pre-2026-W50",
-    "name": "Vorplanung 2026-W50 (bis 06.12.)",
+    "name": "Vorplanung 2026-W50",
     "status": "draft",
     "isApproved": false,
     "manuallyUnapproved": true,
@@ -16911,6 +17135,7 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
         "status": "draft",
         "teacherName": "Karuna"
       },
+      ...SPECIAL_2026_W50_DEC_COURSES.map(c => ({ ...c })),
       {
         "id": "course-2026-W50-2",
         "name": "Geführte Meditation",
@@ -17160,6 +17385,16 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
       }
     ],
     "createdAt": "2026-12-01T09:16:45.682Z"
+  },
+  {
+    "id": "plan-pre-2026-W51",
+    "name": "Vorplanung 2026-W51 (bis 12.12.)",
+    "status": "draft",
+    "isApproved": false,
+    "manuallyUnapproved": true,
+    "targetWeekCode": "2026-W51",
+    "courses": SPECIAL_2026_W51_DEC_COURSES.map(c => ({ ...c })),
+    "createdAt": "2026-12-05T15:00:00.000Z"
   }
 ];
 
@@ -18229,8 +18464,8 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
       }
     }
 
-    // Ensure KW 46, KW 47, KW 48, KW 49, and KW 50 default to draft / unapproved unless explicitly approved by user
-    if (p.targetWeekCode === '2026-W46' || p.targetWeekCode === '2026-W47' || p.targetWeekCode === '2026-W48' || p.targetWeekCode === '2026-W49' || p.targetWeekCode === '2026-W50') {
+    // Ensure KW 46, KW 47, KW 48, KW 49, KW 50, and KW 51 default to draft / unapproved unless explicitly approved by user
+    if (p.targetWeekCode === '2026-W46' || p.targetWeekCode === '2026-W47' || p.targetWeekCode === '2026-W48' || p.targetWeekCode === '2026-W49' || p.targetWeekCode === '2026-W50' || p.targetWeekCode === '2026-W51') {
       if (!(p as any).manuallyApprovedByUser) {
         p.isApproved = false;
         p.status = 'draft';
@@ -18586,8 +18821,8 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
         pujaCourse.name = 'Swami Sivanandas Geburtstag Puja';
         pujaCourse.style = 'Puja';
       }
-    } else if (!isPlanProtected && p.targetWeekCode !== '2026-W50') {
-      // Note: KW 50 is planned only up to Sunday 06.12.2026 for now (special planning starts Mon 07.12.2026)
+    } else if (!isPlanProtected && p.targetWeekCode !== '2026-W50' && p.targetWeekCode !== '2026-W51') {
+      // Note: KW 50 (from Mon 07.12.) & KW 51 (Fri 11.12. – Sat 12.12.) use special schedule (no automatic Meditativer Spaziergang)
       const walkId = `course-${p.targetWeekCode || p.id}-walk-tue`;
       const walkCourse = p.courses.find(c => c.id === walkId || (c.dayOfWeek === 2 && (c.name.toLowerCase().includes('spaziergang') || c.roomId === 'room-7')));
       if (!walkCourse && !p.deletedCourseIds?.includes(walkId)) {
@@ -18610,6 +18845,51 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
         walkCourse.roomId = 'room-7';
         if (!walkCourse.teacherId && p.targetWeekCode !== '2026-W37') {
           walkCourse.teacherId = 'teacher-gen-pranava-pauly';
+        }
+      }
+    }
+
+    // Special schedule 07.12. – 10.12.2026 in KW 50 (Mon, Tue, Thu: 13:00 Yogastunde, 19:30 Om Namo Narayanaya, 20:00 Satsang in Radhakrishna; Wed 09.12. completely free)
+    if (p.targetWeekCode === '2026-W50') {
+      if (p.name === 'Vorplanung 2026-W50 (bis 06.12.)') {
+        p.name = 'Vorplanung 2026-W50';
+      }
+      // Keep Wednesday 09.12.2026 completely free (unless a user explicitly adds a manual course later)
+      p.courses = p.courses.filter(c => c.dayOfWeek !== 3 || c.isManuallyEdited);
+      for (const specC of SPECIAL_2026_W50_DEC_COURSES) {
+        if (p.deletedCourseIds?.includes(specC.id)) continue;
+        const existingSpec = p.courses.find(
+          c => c.id === specC.id || (c.dayOfWeek === specC.dayOfWeek && c.startTime === specC.startTime && c.roomId === specC.roomId)
+        );
+        if (!existingSpec) {
+          p.courses.push({
+            ...specC,
+            status: p.isApproved ? 'approved' : 'draft'
+          });
+        }
+      }
+    }
+
+    // Special schedule 11.12. – 12.12.2026 in KW 51 (Fri, Sat: 13:00 Yogastunde, 19:30 Om Namo Narayanaya, 20:00 Satsang in Radhakrishna)
+    if (p.targetWeekCode === '2026-W51') {
+      const specW51Ids = new Set(SPECIAL_2026_W51_DEC_COURSES.map(sc => sc.id));
+      if (!isPlanProtected) {
+        p.courses = p.courses.filter(c => {
+          if (c.dayOfWeek !== 5 && c.dayOfWeek !== 6) return true;
+          if (specW51Ids.has(c.id) || c.isManuallyEdited) return true;
+          return false;
+        });
+      }
+      for (const specC of SPECIAL_2026_W51_DEC_COURSES) {
+        if (p.deletedCourseIds?.includes(specC.id)) continue;
+        const existingSpec = p.courses.find(
+          c => c.id === specC.id || (c.dayOfWeek === specC.dayOfWeek && c.startTime === specC.startTime && c.roomId === specC.roomId)
+        );
+        if (!existingSpec) {
+          p.courses.push({
+            ...specC,
+            status: p.isApproved ? 'approved' : 'draft'
+          });
         }
       }
     }
@@ -18652,7 +18932,7 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
   return { plans: list, hasChanges: beforeJson !== afterJson };
 }
 
-const CURRENT_DB_VERSION = 174;
+const CURRENT_DB_VERSION = 175;
 
 // Database Actions
 export const db = {

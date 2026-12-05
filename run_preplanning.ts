@@ -9,7 +9,7 @@ import fs from 'fs';
 //   console.error('[PREPLANNING ERROR] Failed compiling rules:', e);
 // }
 
-import { db, doesAbsenceMatchTeacher, SPECIAL_SCHULUNG_COURSES, OPEN_DAY_2026_W44_SATURDAY_COURSES } from './rapla-frontend/src/lib/db.ts';
+import { db, doesAbsenceMatchTeacher, SPECIAL_SCHULUNG_COURSES, OPEN_DAY_2026_W44_SATURDAY_COURSES, SPECIAL_2026_W50_DEC_COURSES, SPECIAL_2026_W51_DEC_COURSES } from './rapla-frontend/src/lib/db.ts';
 import { runAiPlanning } from './rapla-frontend/src/lib/planningEngine.ts';
 import { EXCEL_ABSENCES } from './rapla-frontend/src/lib/excel_absences.ts';
 
@@ -312,6 +312,18 @@ function planWeekWithAbsences(weekCode: string, standardCourses: any[]) {
       result.plannedCourses.push({ ...openDayCourse });
     }
     console.log(`[OPEN DAY] Added ${OPEN_DAY_2026_W44_SATURDAY_COURSES.length} Tag der offenen Tür courses for Saturday 24.10.2026 (2026-W44).`);
+  }
+
+  if (weekCode === '2026-W50') {
+    for (const specCourse of SPECIAL_2026_W50_DEC_COURSES) {
+      result.plannedCourses.push({ ...specCourse });
+    }
+    console.log(`[SPECIAL DEC] Added ${SPECIAL_2026_W50_DEC_COURSES.length} special courses for 07.12.–10.12.2026 (Wed 09.12. free).`);
+  }
+
+  if (weekCode === '2026-W51') {
+    result.plannedCourses = SPECIAL_2026_W51_DEC_COURSES.map(c => ({ ...c }));
+    console.log(`[SPECIAL DEC] Set ${SPECIAL_2026_W51_DEC_COURSES.length} special courses for 11.12.–12.12.2026 (2026-W51).`);
   }
   
   // Ensure teacherName matches the final assigned teacherId
