@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
+  import { appPath } from '$lib/paths';
   import { getStoredUserRole } from '$lib/authRole';
   import SeminarScheduleView from '$lib/components/SeminarScheduleView.svelte';
   import { db, getWeekCodeFromDate, getOffsetWeekCode } from '$lib/db';
@@ -39,7 +40,7 @@
     // If role is team, seamlessly redirect to /wochenplan?tab=seminare so they remain in the pure team view
     const userRole = getStoredUserRole();
     if (userRole === 'team') {
-      goto('/wochenplan?tab=seminare', { replaceState: true });
+      goto(appPath('/wochenplan?tab=seminare'), { replaceState: true });
     }
   });
 
@@ -62,7 +63,7 @@
     {currentWeekCode}
     onNavigateWeek={handleNavigateWeek}
     onGoToCurrentWeek={handleGoToCurrentWeek}
-    onClose={() => goto('/schedule')}
+    onClose={() => goto(appPath('/schedule'))}
     isAdmin={true}
   />
 </div>

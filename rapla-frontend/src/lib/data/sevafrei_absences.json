@@ -5962,37 +5962,15 @@
     "note": "Regulärer freier Wochentag"
   },
   {
-    "id": "excel-sf-542",
-    "teacherId": "teacher-gen-nirmaya-fodor",
-    "teacherName": "Nirmaya",
-    "avatarColor": "from-blue-400 to-indigo-500",
-    "startDate": "2026-12-25",
-    "endDate": "2026-12-29",
-    "type": "Seminartage",
-    "status": "Genehmigt",
-    "note": "Seminartage"
-  },
-  {
     "id": "excel-sf-543",
     "teacherId": "teacher-gen-nirmaya-fodor",
     "teacherName": "Nirmaya",
     "avatarColor": "from-blue-400 to-indigo-500",
-    "startDate": "2026-12-30",
+    "startDate": "2026-12-29",
     "endDate": "2026-12-30",
     "type": "Frei",
     "status": "Genehmigt",
     "note": "Regulärer freier Wochentag"
-  },
-  {
-    "id": "excel-sf-544",
-    "teacherId": "teacher-gen-nirmaya-fodor",
-    "teacherName": "Nirmaya",
-    "avatarColor": "from-blue-400 to-indigo-500",
-    "startDate": "2026-12-31",
-    "endDate": "2026-12-31",
-    "type": "Seminartage",
-    "status": "Genehmigt",
-    "note": "Seminartage"
   },
   {
     "id": "excel-sf-545",

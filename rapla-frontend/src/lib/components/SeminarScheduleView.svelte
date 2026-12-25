@@ -36,7 +36,6 @@
     onNavigateWeek,
     onGoToCurrentWeek,
     onSwitchToOccupancy,
-    onClose,
     isAdmin = false,
     selectedTeacher = null,
     onlyMySlots = false
@@ -253,7 +252,9 @@
         }
       }
     }
-    if (hours.size === 0 && weekSeminars.length > 0) {
+    if (isAdmin && weekSeminars.length > 0) {
+      [8, 9, 11, 13, 14, 15, 16, 20, 21].forEach(h => hours.add(h));
+    } else if (hours.size === 0 && weekSeminars.length > 0) {
       [7, 8, 9, 11, 14, 16, 18, 20, 21].forEach(h => hours.add(h));
     }
     return Array.from(hours).sort((a, b) => a - b);
@@ -606,6 +607,192 @@
     showSaveFeedback(`✅ Einzelner Slot (${slot.dayName}, ${slotFormStartTime}) angepasst: ${roomMsg} · ${finalTeacher}`);
   }
 
+  // --- ADD NEW SEMINAR SLOT MODAL (Admin only) ---
+  let isAddSlotModalOpen = $state<boolean>(false);
+  let addSlotSeminarId = $state<string>('');
+  let addSlotDayIndex = $state<number>(3);
+  let addSlotMultiDays = $state<boolean>(false);
+  let addSlotSelectedDayIndices = $state<number[]>([]);
+  let addSlotStartTime = $state<string>('14:00');
+  let addSlotEndTime = $state<string>('15:30');
+  let addSlotTitle = $state<string>('');
+  let addSlotRoomChoice = $state<string>('room-4');
+  let addSlotTeacherSelect = $state<string>('');
+  let addSlotTeacherText = $state<string>('');
+  let addSlotLocationHint = $state<string>('');
+  let addSlotDescription = $state<string>('');
+
+  let addSlotSelectedSeminar = $derived(
+    weekSeminars.find(s => s.id === addSlotSeminarId) ||
+    allSeminars.find(s => s.id === addSlotSeminarId) ||
+    null
+  );
+
+  function getDefaultSeminarTimesForHour(hour?: number): { start: string; end: string } {
+    if (hour === undefined || Number.isNaN(hour)) {
+      return { start: '14:00', end: '15:30' };
+    }
+    const clampedHour = Math.max(0, Math.min(23, Math.floor(hour)));
+    const start = `${String(clampedHour).padStart(2, '0')}:00`;
+    if (clampedHour >= 23) {
+      return { start, end: '23:45' };
+    }
+    if (clampedHour === 6 || clampedHour === 7 || clampedHour === 8 || clampedHour === 20 || clampedHour === 21 || clampedHour === 22) {
+      return { start, end: `${String(clampedHour + 1).padStart(2, '0')}:00` };
+    }
+    return { start, end: `${String(clampedHour + 1).padStart(2, '0')}:30` };
+  }
+
+  function applySeminarDefaultsForAdd(seminar: Seminar | null) {
+    if (!seminar) return;
+    addSlotRoomChoice =
+      seminar.roomId && SEMINAR_ROOMS.some(r => r.id === seminar.roomId)
+        ? seminar.roomId
+        : (SEMINAR_ROOMS[0]?.id || 'room-4');
+    const leader = (seminar.leader || '').trim();
+    addSlotTeacherText = leader;
+    const matchedTeacher = selectableTeachers.find(
+      t => t.name.trim().toLowerCase() === leader.toLowerCase()
+    );
+    addSlotTeacherSelect = matchedTeacher ? matchedTeacher.name : '';
+  }
+
+  export function openAddSlotModal(prefill?: { dayIndex?: number; hour?: number; seminarId?: string }) {
+    if (!isAdmin) return;
+    const availableSeminars = weekSeminars.length > 0 ? weekSeminars : [];
+    if (availableSeminars.length === 0) {
+      showSaveFeedback('ℹ️ In dieser Woche sind noch keine Seminare hinterlegt. Bitte zuerst zu einer Woche mit Seminaren wechseln.');
+      return;
+    }
+
+    const prefillDay = prefill?.dayIndex !== undefined
+      ? currentDays.find(d => d.dayIndex === prefill.dayIndex)
+      : undefined;
+
+    // Pick best default seminar: explicit > currently selected seminar chip > visible seminar covering clicked day > first visible seminar
+    let chosenSeminar: Seminar | null = null;
+    if (prefill?.seminarId) {
+      chosenSeminar = availableSeminars.find(s => s.id === prefill.seminarId) || null;
+    }
+    if (!chosenSeminar && activeSeminar) {
+      chosenSeminar = activeSeminar;
+    }
+    if (!chosenSeminar && prefillDay) {
+      chosenSeminar =
+        visibleWeekSeminars.find(s => s.startDate <= prefillDay.dateStr && s.endDate >= prefillDay.dateStr) ||
+        availableSeminars.find(s => s.startDate <= prefillDay.dateStr && s.endDate >= prefillDay.dateStr) ||
+        null;
+    }
+    if (!chosenSeminar) {
+      chosenSeminar = coreWeekSeminars[0] || visibleWeekSeminars[0] || availableSeminars[0];
+    }
+
+    addSlotSeminarId = chosenSeminar.id;
+
+    // Pick default day: clicked day > first day inside seminar range > Monday (3)
+    if (prefill?.dayIndex !== undefined) {
+      addSlotDayIndex = prefill.dayIndex;
+    } else {
+      const firstDayInRange = currentDays.find(
+        d => d.dateStr >= chosenSeminar!.startDate && d.dateStr <= chosenSeminar!.endDate
+      );
+      addSlotDayIndex = firstDayInRange ? firstDayInRange.dayIndex : 3;
+    }
+
+    addSlotMultiDays = false;
+    addSlotSelectedDayIndices = [addSlotDayIndex];
+
+    const times = getDefaultSeminarTimesForHour(prefill?.hour);
+    addSlotStartTime = times.start;
+    addSlotEndTime = times.end;
+    addSlotTitle = '';
+    addSlotLocationHint = '';
+    addSlotDescription = '';
+    applySeminarDefaultsForAdd(chosenSeminar);
+
+    isAddSlotModalOpen = true;
+  }
+
+  function closeAddSlotModal() {
+    isAddSlotModalOpen = false;
+  }
+
+  function toggleAddSlotDay(dayIndex: number) {
+    if (addSlotSelectedDayIndices.includes(dayIndex)) {
+      if (addSlotSelectedDayIndices.length > 1) {
+        addSlotSelectedDayIndices = addSlotSelectedDayIndices.filter(i => i !== dayIndex);
+      }
+    } else {
+      addSlotSelectedDayIndices = [...addSlotSelectedDayIndices, dayIndex].sort((a, b) => a - b);
+    }
+  }
+
+  function handleSaveAddSlot() {
+    if (!isAdmin) return;
+    const targetSeminar = addSlotSelectedSeminar;
+    if (!targetSeminar) {
+      alert('Bitte wähle ein Seminar aus.');
+      return;
+    }
+    const cleanTitle = addSlotTitle.trim();
+    if (!cleanTitle) {
+      alert('Bitte gib eine Bezeichnung / ein Thema für den Seminarslot ein.');
+      return;
+    }
+    if (!addSlotStartTime || !addSlotEndTime || addSlotStartTime >= addSlotEndTime) {
+      alert('Die Endzeit muss nach der Startzeit liegen.');
+      return;
+    }
+
+    const dayIndices = addSlotMultiDays
+      ? (addSlotSelectedDayIndices.length > 0 ? [...addSlotSelectedDayIndices].sort((a, b) => a - b) : [addSlotDayIndex])
+      : [addSlotDayIndex];
+
+    const roomId = addSlotRoomChoice === 'treffpunkt' ? null : addSlotRoomChoice;
+    const roomName = addSlotRoomChoice === 'treffpunkt'
+      ? 'Treffpunkt Eingang'
+      : getSeminarRoomDisplayName(addSlotRoomChoice);
+    const finalTeacher = addSlotTeacherText.trim() || targetSeminar.leader || 'Offen';
+
+    let createdCount = 0;
+    let firstCreatedDayLabel = '';
+    for (const dIdx of dayIndices) {
+      const dayObj = currentDays.find(d => d.dayIndex === dIdx);
+      if (!dayObj) continue;
+      const res = db.addSeminarSlot(targetSeminar.id, {
+        dayIndex: dayObj.dayIndex,
+        dayOfWeek: dayObj.dayOfWeek,
+        dayName: dayObj.label,
+        dateStr: dayObj.dateStr,
+        startTime: addSlotStartTime,
+        endTime: addSlotEndTime,
+        title: cleanTitle,
+        roomId,
+        roomName,
+        teacher: finalTeacher,
+        locationHint: addSlotLocationHint.trim() || undefined,
+        description: addSlotDescription.trim() || undefined
+      });
+      if (res) {
+        createdCount++;
+        if (!firstCreatedDayLabel) firstCreatedDayLabel = dayObj.label;
+      }
+    }
+
+    refreshData();
+    closeAddSlotModal();
+
+    if (createdCount === 1) {
+      showSaveFeedback(
+        `✅ Neuer Seminarslot „${cleanTitle}“ (${firstCreatedDayLabel}, ${addSlotStartTime}–${addSlotEndTime}) zu „${targetSeminar.shortTitle}“ hinzugefügt.`
+      );
+    } else if (createdCount > 1) {
+      showSaveFeedback(
+        `✅ ${createdCount} neue Seminarslots „${cleanTitle}“ (${addSlotStartTime}–${addSlotEndTime}) zu „${targetSeminar.shortTitle}“ hinzugefügt.`
+      );
+    }
+  }
+
   // Fullscreen state (matching wochenplan/+page.svelte)
   let isFullscreen = $state(false);
   function toggleFullscreen() {
@@ -635,7 +822,8 @@
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
-      if (editingSeminarModal) closeSeminarEditModal();
+      if (isAddSlotModalOpen) closeAddSlotModal();
+      else if (editingSeminarModal) closeSeminarEditModal();
       else if (selectedSlotModal) closeSlotModal();
       else if (isFullscreen && !document.fullscreenElement) isFullscreen = false;
     }
@@ -711,11 +899,6 @@
         <button type="button" class="btn btn-secondary btn-small fullscreen-toggle-btn" onclick={toggleFullscreen}>
           {isFullscreen ? '🗗 Beenden' : '🖥️ Vollbild'}
         </button>
-        {#if onClose}
-          <button type="button" class="btn btn-secondary btn-small" onclick={onClose} title="Zurück zum Wochenplan">
-            📅 Wochenplan
-          </button>
-        {/if}
       </div>
     </div>
 
@@ -836,6 +1019,14 @@
             {#if isAdmin}
               <button
                 type="button"
+                class="btn btn-add-slot btn-small"
+                onclick={() => openAddSlotModal({ seminarId: activeSeminar!.id })}
+                title="Neuen Slot für „{activeSeminar.title}“ hinzufügen"
+              >
+                ➕ Slot hinzufügen
+              </button>
+              <button
+                type="button"
                 class="btn btn-small {isActiveSemHidden ? 'btn-restore-sem' : 'btn-cancel-sem'}"
                 onclick={(e) => handleToggleSeminarVisibility(activeSeminar!, e)}
                 title={isActiveSemHidden
@@ -911,7 +1102,19 @@
 
           {#each currentDays as day (day.dayIndex)}
             {@const cellEntries = getFilteredEntriesForDayAndHour(day, hour)}
-            <div class="grid-content-cell">
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="grid-content-cell"
+              class:admin-clickable-cell={isAdmin}
+              class:empty-clickable-cell={isAdmin && cellEntries.length === 0}
+              onclick={() => {
+                if (isAdmin) {
+                  openAddSlotModal({ dayIndex: day.dayIndex, hour });
+                }
+              }}
+              title={isAdmin ? `Klicken, um für ${day.label} (${formatShortDate(day.dateStr)}) um ${hour.toString().padStart(2, '0')}:00 Uhr einen neuen Seminarslot hinzuzufügen` : undefined}
+            >
               {#each cellEntries as entry (entry.seminar.id + '-' + entry.slot.id)}
                 {@const colors = getSeminarCardColors(entry)}
                 {@const roomLabel = getSlotRoomLabel(entry)}
@@ -927,7 +1130,10 @@
                   class:highlighted-card={isHighlighted}
                   class:dimmed-card={isDimmed}
                   style="background-color: {colors.bg}; border-left: 4px solid {isHighlighted ? '#ea580c' : colors.border};"
-                  onclick={() => openSlotModal(entry.slot, entry.seminar)}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    openSlotModal(entry.slot, entry.seminar);
+                  }}
                   title="{entry.slot.startTime} – {entry.slot.endTime}: {entry.slot.title} ({entry.seminar.title})"
                 >
                   <div class="card-top-line">
@@ -978,6 +1184,11 @@
                   {/if}
                 </div>
               {/each}
+              {#if isAdmin}
+                <div class="cell-add-hint" aria-hidden="true">
+                  <span>＋ Slot</span>
+                </div>
+              {/if}
             </div>
           {/each}
         {/each}
@@ -1010,6 +1221,16 @@
       KW {weekNumber} ({formatShortDate(currentDays[0]?.dateStr || '')} – {formatShortDate(currentDays[7]?.dateStr || '')})
     </span>
     <button type="button" class="btn btn-secondary btn-small" onclick={() => onNavigateWeek?.(1)}>▶</button>
+    {#if isAdmin && weekSeminars.length > 0}
+      <button
+        type="button"
+        class="btn btn-add-slot btn-small"
+        onclick={() => openAddSlotModal({ dayIndex: activeMobileDayIndex })}
+        title="Neuen Seminarslot hinzufügen"
+      >
+        ➕ Slot
+      </button>
+    {/if}
     {#if onSwitchToOccupancy}
       <button
         type="button"
@@ -1600,6 +1821,240 @@
   </div>
 {/if}
 
+<!-- ADD NEW SEMINAR SLOT MODAL (Admin only) -->
+{#if isAddSlotModalOpen && isAdmin}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="modal-backdrop animate-fade-in" onclick={closeAddSlotModal}>
+    <div class="modal-dialog slot-admin-dialog" onclick={(e) => e.stopPropagation()}>
+      <div
+        class="modal-header"
+        style="border-left: 6px solid {addSlotSelectedSeminar?.color || '#960040'};"
+      >
+        <div class="modal-title-wrap">
+          <span
+            class="modal-type-tag"
+            style="background: {addSlotSelectedSeminar?.color || '#960040'}; color: #fff;"
+          >
+            ➕ Neuer Seminarslot
+          </span>
+          <h3>Seminarslot hinzufügen</h3>
+          {#if addSlotSelectedSeminar}
+            {@const chosenDay = currentDays.find(d => d.dayIndex === addSlotDayIndex)}
+            <span class="modal-time-badge">
+              🧘‍♀️ {addSlotSelectedSeminar.shortTitle}
+              {#if !addSlotMultiDays && chosenDay}
+                · 📅 {chosenDay.label}, {formatShortDate(chosenDay.dateStr)}
+              {:else if addSlotMultiDays}
+                · 📅 {addSlotSelectedDayIndices.length} {addSlotSelectedDayIndices.length === 1 ? 'Tag' : 'Tage'} gewählt
+              {/if}
+              · ⏰ {addSlotStartTime} – {addSlotEndTime} Uhr
+            </span>
+          {/if}
+        </div>
+        <button type="button" class="btn-close" onclick={closeAddSlotModal}>✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="admin-edit-section">
+          <div class="edit-field-group">
+            <label for="add-slot-seminar">🧘‍♀️ Seminar auswählen:</label>
+            <select
+              id="add-slot-seminar"
+              class="admin-select"
+              bind:value={addSlotSeminarId}
+              onchange={() => {
+                const matched = weekSeminars.find(s => s.id === addSlotSeminarId) || null;
+                applySeminarDefaultsForAdd(matched);
+              }}
+            >
+              {#each weekSeminars as sem (sem.id)}
+                {@const isSemHidden = !isSeminarVisibleInTeam(sem)}
+                <option value={sem.id}>
+                  {sem.title} ({sem.subtitle}){isSemHidden ? ' [Storniert]' : ''}
+                </option>
+              {/each}
+            </select>
+          </div>
+
+          <div class="edit-field-group">
+            <label for="add-slot-title">📌 Bezeichnung / Thema *</label>
+            <input
+              id="add-slot-title"
+              type="text"
+              class="admin-input"
+              placeholder="z. B. Nachmittags-Workshop, Vortrag, Seminar-Yogastunde..."
+              bind:value={addSlotTitle}
+              onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSaveAddSlot(); } }}
+            />
+          </div>
+
+          <div class="add-slot-day-time-grid">
+            <div class="edit-field-group">
+              <label for="add-slot-day">📅 Wochentag:</label>
+              <select
+                id="add-slot-day"
+                class="admin-select"
+                bind:value={addSlotDayIndex}
+                disabled={addSlotMultiDays}
+                onchange={() => {
+                  addSlotSelectedDayIndices = [addSlotDayIndex];
+                }}
+              >
+                {#each currentDays as d (d.dayIndex)}
+                  <option value={d.dayIndex}>
+                    {d.label} ({formatShortDate(d.dateStr)}{d.isStartFriday ? ' · Start' : d.isEndFriday ? ' · Abschluss' : ''})
+                  </option>
+                {/each}
+              </select>
+            </div>
+            <div class="edit-field-group">
+              <label for="add-slot-start">⏰ Startzeit:</label>
+              <input id="add-slot-start" type="time" class="admin-input" bind:value={addSlotStartTime} />
+            </div>
+            <div class="edit-field-group">
+              <label for="add-slot-end">⏰ Endzeit:</label>
+              <input id="add-slot-end" type="time" class="admin-input" bind:value={addSlotEndTime} />
+            </div>
+          </div>
+
+          <label class="checkbox-line" style="margin-top: 0.15rem;">
+            <input
+              type="checkbox"
+              bind:checked={addSlotMultiDays}
+              onchange={() => {
+                if (addSlotMultiDays && !addSlotSelectedDayIndices.includes(addSlotDayIndex)) {
+                  addSlotSelectedDayIndices = [addSlotDayIndex];
+                }
+              }}
+            />
+            <span>Auch an mehreren Tagen dieser Woche gleichzeitig anlegen</span>
+          </label>
+
+          {#if addSlotMultiDays}
+            <div class="multi-day-pills">
+              {#each currentDays as d (d.dayIndex)}
+                {@const isChecked = addSlotSelectedDayIndices.includes(d.dayIndex)}
+                <button
+                  type="button"
+                  class="multi-day-pill"
+                  class:selected={isChecked}
+                  onclick={() => toggleAddSlotDay(d.dayIndex)}
+                >
+                  <span>{d.short}</span>
+                  <small>{formatShortDate(d.dateStr)}</small>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+
+        <div class="admin-edit-section">
+          <div class="edit-form-grid">
+            <div class="edit-field-group">
+              <label for="add-slot-room">🏛️ Raum:</label>
+              <select id="add-slot-room" class="admin-select" bind:value={addSlotRoomChoice}>
+                {#each SEMINAR_ROOMS as rm (rm.id)}
+                  <option value={rm.id}>{rm.icon} {rm.name}</option>
+                {/each}
+                <option value="treffpunkt">📍 Treffpunkt Eingang / Draußen (ohne Raumbelegung)</option>
+              </select>
+            </div>
+
+            <div class="edit-field-group">
+              <label for="add-slot-teacher-select">👤 Leitung / Referent aus Liste wählen:</label>
+              <select
+                id="add-slot-teacher-select"
+                class="admin-select"
+                bind:value={addSlotTeacherSelect}
+                onchange={() => {
+                  if (addSlotTeacherSelect) {
+                    addSlotTeacherText = addSlotTeacherSelect;
+                  }
+                }}
+              >
+                <option value="">-- Aus Liste auswählen --</option>
+                <optgroup label="Sevakas (Kernteam)">
+                  {#each sevakaTeachers as t (t.id)}
+                    <option value={t.name}>🧘 {t.name}</option>
+                  {/each}
+                </optgroup>
+                {#if karmaAndGuestTeachers.length > 0}
+                  <optgroup label="Karma-Yogis & Gast-Seminarleiter">
+                    {#each karmaAndGuestTeachers as t (t.id)}
+                      <option value={t.name}>✨ {t.name}</option>
+                    {/each}
+                  </optgroup>
+                {/if}
+                <optgroup label="Externe Seminarleiter">
+                  {#each externalTeachers as t (t.id)}
+                    <option value={t.name}>👤 {t.name}</option>
+                  {/each}
+                </optgroup>
+              </select>
+            </div>
+          </div>
+
+          <div class="edit-field-group">
+            <label for="add-slot-teacher-text">Oder Name direkt reinschreiben:</label>
+            <input
+              id="add-slot-teacher-text"
+              type="text"
+              class="admin-input"
+              placeholder="Name frei eingeben..."
+              bind:value={addSlotTeacherText}
+              oninput={() => {
+                const m = selectableTeachers.find(
+                  t => t.name.trim().toLowerCase() === addSlotTeacherText.trim().toLowerCase()
+                );
+                addSlotTeacherSelect = m ? m.name : '';
+              }}
+              onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSaveAddSlot(); } }}
+            />
+          </div>
+
+          <div class="edit-form-grid">
+            <div class="edit-field-group">
+              <label for="add-slot-hint">Orts- / Raumhinweis (optional):</label>
+              <input
+                id="add-slot-hint"
+                type="text"
+                class="admin-input"
+                placeholder="z. B. Treffpunkt Rezeption / Laut Aushang..."
+                bind:value={addSlotLocationHint}
+              />
+            </div>
+            <div class="edit-field-group">
+              <label for="add-slot-desc">Beschreibung / Notiz (optional):</label>
+              <input
+                id="add-slot-desc"
+                type="text"
+                class="admin-input"
+                placeholder="Beschreibung zum Slot..."
+                bind:value={addSlotDescription}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer modal-footer-between">
+        <span style="font-size: 0.76rem; color: #64748b;">
+          Der Slot wird direkt im Seminarplan & in der Raumbelegung gespeichert.
+        </span>
+        <div class="footer-right-btns">
+          <button type="button" class="btn btn-secondary btn-small" onclick={closeAddSlotModal}>
+            Abbrechen
+          </button>
+          <button type="button" class="btn btn-add-slot btn-small" onclick={handleSaveAddSlot}>
+            ✓ {addSlotMultiDays && addSlotSelectedDayIndices.length > 1 ? `${addSlotSelectedDayIndices.length} Slots hinzufügen` : 'Slot hinzufügen'}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   /* Exact Ground Design & Roster Calendar Grid Styling from wochenplan/+page.svelte */
   .calendar-grid-container {
@@ -1617,8 +2072,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    flex-wrap: nowrap;
+    gap: 0.75rem;
     padding: 0.75rem 1rem;
     background: #f1f5f9;
     border-radius: 8px;
@@ -1628,15 +2083,24 @@
   .navigation-group {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 0.75rem;
+    min-width: 0;
   }
 
   .action-buttons-group {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
     gap: 0.5rem;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .grid-controls-row .btn {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .week-title-badge {
@@ -1647,6 +2111,7 @@
     padding: 0.4rem 1rem;
     border-radius: 6px;
     border: 1px solid #cbd5e1;
+    white-space: nowrap;
   }
 
   /* Compact Seminar Filter Toolbar harmonized with grid-controls-row */
@@ -2018,6 +2483,47 @@
     gap: 4px;
     min-height: 80px;
     box-sizing: border-box;
+    position: relative;
+    transition: background-color 0.15s ease;
+  }
+
+  .grid-content-cell.admin-clickable-cell {
+    cursor: pointer;
+  }
+
+  .grid-content-cell.admin-clickable-cell:hover {
+    background: #fff7ed;
+  }
+
+  .grid-content-cell.empty-clickable-cell:hover {
+    background: #fdf2f8;
+  }
+
+  .cell-add-hint {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 6px;
+    border-radius: 5px;
+    border: 1px dashed rgba(150, 0, 64, 0.35);
+    color: #960040;
+    background: rgba(255, 255, 255, 0.85);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+  }
+
+  .grid-content-cell.empty-clickable-cell .cell-add-hint {
+    margin: auto;
+    padding: 5px 10px;
+  }
+
+  .grid-content-cell.admin-clickable-cell:hover .cell-add-hint {
+    opacity: 1;
   }
 
   /* Exact Course Card Styling from wochenplan/+page.svelte */
@@ -2215,6 +2721,73 @@
   .btn-current-week:hover {
     background: #c2410c;
     border-color: #9a3412;
+  }
+
+  .btn-add-slot {
+    background: var(--primary, #960040);
+    border-color: var(--primary, #960040);
+    color: #ffffff;
+    font-weight: 700;
+    box-shadow: 0 2px 6px rgba(150, 0, 64, 0.22);
+  }
+
+  .btn-add-slot:hover {
+    background: var(--primary-hover, #7d0034);
+    border-color: var(--primary-hover, #7d0034);
+    box-shadow: 0 4px 10px rgba(150, 0, 64, 0.32);
+    transform: translateY(-1px);
+  }
+
+  .add-slot-day-time-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr;
+    gap: 0.65rem;
+  }
+
+  @media (max-width: 600px) {
+    .add-slot-day-time-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .multi-day-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.2rem;
+  }
+
+  .multi-day-pill {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0.3rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    min-width: 54px;
+  }
+
+  .multi-day-pill small {
+    font-size: 0.64rem;
+    font-weight: 500;
+    color: #64748b;
+  }
+
+  .multi-day-pill.selected {
+    background: #fdf2f8;
+    border-color: var(--primary, #960040);
+    color: var(--primary, #960040);
+  }
+
+  .multi-day-pill.selected small {
+    color: var(--primary, #960040);
   }
 
   .btn-small {
@@ -3003,7 +3576,8 @@
   }
 
   @media print {
-    .card-slot-delete-btn {
+    .card-slot-delete-btn,
+    .cell-add-hint {
       display: none !important;
     }
     .grid-controls-row,

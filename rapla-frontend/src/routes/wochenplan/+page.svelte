@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { appPath } from '$lib/paths';
   import { db, getNextWeekCode, type Course, type Teacher, type Room, type WeekPlan } from '$lib/db';
   import { getLocalDateForDay } from '$lib/planningEngine';
   import { EXCEL_ABSENCES } from '$lib/excel_absences';
@@ -12,7 +13,11 @@
     type YlaTeacherWeekSlot 
   } from '$lib/ylaData';
   import YlaScheduleView from '$lib/components/YlaScheduleView.svelte';
+  import RoomOccupancyView from '$lib/components/RoomOccupancyView.svelte';
   import SeminarScheduleView from '$lib/components/SeminarScheduleView.svelte';
+  import AshramCarCalendarView from '$lib/components/AshramCarCalendarView.svelte';
+  import AshramEBikeCalendarView from '$lib/components/AshramEBikeCalendarView.svelte';
+  import WochenplanPrintModal, { type PrintDayColumn } from '$lib/components/WochenplanPrintModal.svelte';
   import {
     getSeminarsForWeek,
     getSeminarTransitionType,
@@ -111,6 +116,7 @@
   let currentPlan = $state<WeekPlan | null>(null);
   let currentWeekOffset = $state(0);
   let isFullscreen = $state(false);
+  let isPrintModalOpen = $state(false);
   let activeMobileDayIndex = $state(0);
   let isWeekApproved = $state(false);
   let isNextWeekApproved = $state(false);
@@ -121,24 +127,46 @@
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   });
 
-  // Tab switcher state: 'wochenplan' | 'yla4' | 'yla4_w3' | 'yla4_w4' | 'seminare'
+  // Tab switcher state: 'wochenplan' | 'yla4' | 'yla4_w3' | 'yla4_w4' | 'raumbelegung' | 'seminare' | 'autoorga' | 'ebikeorga'
   let tabParam = $derived(page.url.searchParams.get('tab') || '');
-  let activeTab = $state<'wochenplan' | 'yla4' | 'yla4_w3' | 'yla4_w4' | 'seminare'>(
-    (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'seminare' || page.url.searchParams.get('tab') === 'seminar' || page.url.searchParams.get('tab') === 'seminarplan'))
-      ? 'seminare'
-      : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'yla4_w4' || page.url.searchParams.get('tab') === 'woche4' || page.url.searchParams.get('tab') === 'w4' || page.url.searchParams.get('tab') === 'yla4_4'))
-        ? 'yla4_w4'
-        : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'yla4_w3' || page.url.searchParams.get('tab') === 'woche3' || page.url.searchParams.get('tab') === 'w3'))
-          ? 'yla4_w3'
-          : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'yla4' || page.url.searchParams.get('tab') === 'woche2' || page.url.searchParams.get('tab') === 'w2'))
-            ? 'yla4'
-            : 'wochenplan'
+  let activeTab = $state<'wochenplan' | 'yla4' | 'yla4_w3' | 'yla4_w4' | 'raumbelegung' | 'seminare' | 'autoorga' | 'ebikeorga'>(
+    (typeof window !== 'undefined' &&
+      (page.url.searchParams.get('tab') === 'ebikeorga' || page.url.searchParams.get('tab') === 'ebike' || page.url.searchParams.get('tab') === 'ebike-orga' || page.url.searchParams.get('tab') === 'e-bike' || page.url.searchParams.get('tab') === 'ashram-ebike'))
+      ? 'ebikeorga'
+      : (typeof window !== 'undefined' &&
+          (page.url.searchParams.get('tab') === 'autoorga' || page.url.searchParams.get('tab') === 'auto' || page.url.searchParams.get('tab') === 'ashram-auto'))
+        ? 'autoorga'
+        : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'seminare' || page.url.searchParams.get('tab') === 'seminar' || page.url.searchParams.get('tab') === 'seminarplan'))
+          ? 'seminare'
+          : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'raumbelegung' || page.url.searchParams.get('tab') === 'rooms' || page.url.searchParams.get('tab') === 'occupancy'))
+            ? 'raumbelegung'
+            : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'yla4_w4' || page.url.searchParams.get('tab') === 'woche4' || page.url.searchParams.get('tab') === 'w4' || page.url.searchParams.get('tab') === 'yla4_4'))
+              ? 'yla4_w4'
+              : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'yla4_w3' || page.url.searchParams.get('tab') === 'woche3' || page.url.searchParams.get('tab') === 'w3'))
+                ? 'yla4_w3'
+                : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'yla4' || page.url.searchParams.get('tab') === 'woche2' || page.url.searchParams.get('tab') === 'w2'))
+                  ? 'yla4'
+                  : 'wochenplan'
   );
+  let isOrgaOpen = $state(false);
+  let orgaDropdownRef: HTMLDivElement | null = $state(null);
 
   $effect(() => {
-    if (tabParam === 'seminare' || tabParam === 'seminar' || tabParam === 'seminarplan') {
+    if (tabParam === 'ebikeorga' || tabParam === 'ebike' || tabParam === 'ebike-orga' || tabParam === 'e-bike' || tabParam === 'ashram-ebike') {
+      if ('ebikeorga' !== untrack(() => activeTab)) {
+        activeTab = 'ebikeorga';
+      }
+    } else if (tabParam === 'autoorga' || tabParam === 'auto' || tabParam === 'ashram-auto') {
+      if ('autoorga' !== untrack(() => activeTab)) {
+        activeTab = 'autoorga';
+      }
+    } else if (tabParam === 'seminare' || tabParam === 'seminar' || tabParam === 'seminarplan') {
       if ('seminare' !== untrack(() => activeTab)) {
         activeTab = 'seminare';
+      }
+    } else if (tabParam === 'raumbelegung' || tabParam === 'rooms' || tabParam === 'occupancy') {
+      if ('raumbelegung' !== untrack(() => activeTab)) {
+        activeTab = 'raumbelegung';
       }
     } else if (tabParam === 'yla4_w4' || tabParam === 'woche4' || tabParam === 'w4' || tabParam === 'yla4_4') {
       if ('yla4_w4' !== untrack(() => activeTab)) {
@@ -159,18 +187,35 @@
     }
   });
 
-  function switchTab(tab: 'wochenplan' | 'yla4' | 'yla4_w3' | 'yla4_w4' | 'seminare') {
+  function switchTab(tab: 'wochenplan' | 'yla4' | 'yla4_w3' | 'yla4_w4' | 'raumbelegung' | 'seminare' | 'autoorga' | 'ebikeorga', roomId?: string) {
     activeTab = tab;
     const params = new URLSearchParams(page.url.searchParams);
-    if (tab === 'seminare') {
+    if (tab === 'raumbelegung') {
+      params.set('tab', 'raumbelegung');
+      if (roomId) params.set('room', roomId);
+    } else if (tab === 'seminare') {
       params.set('tab', 'seminare');
+      params.delete('room');
+    } else if (tab === 'autoorga') {
+      params.set('tab', 'autoorga');
+      params.delete('room');
+    } else if (tab === 'ebikeorga') {
+      params.set('tab', 'ebikeorga');
+      params.delete('room');
     } else if (tab === 'yla4' || tab === 'yla4_w3' || tab === 'yla4_w4') {
       params.set('tab', tab);
+      params.delete('room');
     } else {
       params.delete('tab');
+      params.delete('room');
     }
     goto(`?${params.toString()}`, { replaceState: true, noScroll: true, keepFocus: true });
   }
+
+  let occupancyCourses = $derived<Course[]>([
+    ...courses.filter(c => !c.isEndFriday && c.dayIndex !== 7),
+    ...endFridayCourses.map(c => ({ ...c, dayIndex: 7, isEndFriday: true }))
+  ]);
 
   // Filter query parameters
   let teacherParam = $derived(page.url.searchParams.get('teacher') || '');
@@ -239,6 +284,12 @@
 
   let activeWeekCode = $derived(
     currentPlan?.targetWeekCode || getWeekCode(getMondayForOffset(currentWeekOffset))
+  );
+
+  let activeWeekNumber = $derived(
+    currentPlan?.targetWeekCode
+      ? parseInt(currentPlan.targetWeekCode.split('-W')[1], 10)
+      : getWeekNumber(getMondayOfCurrentWeek())
   );
 
   // Resolved 4-Week YLA slots for the selected teacher in this week
@@ -348,6 +399,14 @@
     { dayIndex: 6, value: 4, label: 'Donnerstag', isStartFriday: false, isEndFriday: false },
     { dayIndex: 7, value: 5, label: 'Freitag', isStartFriday: false, isEndFriday: true }
   ];
+
+  let printDayColumns = $derived<PrintDayColumn[]>(
+    DAYS.map(day => ({
+      ...day,
+      dateStr: getDayDateString(day.value, day.isEndFriday),
+      isoDate: getLocalDateForDay(activeWeekCode, day.value, day.isEndFriday)
+    }))
+  );
 
   // Regular weekly courses assigned to selectedTeacher across the 8-day Friday-to-Friday view
   let selectedTeacherRegularCourses = $derived.by<(Course & { dayIndex?: number; isEndFriday?: boolean })[]>(() => {
@@ -1038,6 +1097,19 @@
 
 </script>
 
+<svelte:window 
+  onclick={(e) => {
+    if (isOrgaOpen && orgaDropdownRef && !orgaDropdownRef.contains(e.target as Node)) {
+      isOrgaOpen = false;
+    }
+  }}
+  onkeydown={(e) => {
+    if (e.key === 'Escape' && isOrgaOpen) {
+      isOrgaOpen = false;
+    }
+  }}
+/>
+
 <div class="view-page-container">
   <!-- Minimalist Header -->
   <header class="view-header">
@@ -1095,7 +1167,7 @@
         class="btn logout-header-btn" 
         onclick={() => { 
           clearStoredUserRole(); 
-          goto('/login'); 
+          goto(appPath('/login')); 
         }}
       >
         🚪 Abmelden
@@ -1132,14 +1204,14 @@
     </div>
   {/if}
 
-  <!-- Main View Tabs Navigation (Wochenplan & Seminare) -->
+  <!-- Main View Tabs Navigation (Wochenplan, Seminare & Orga) -->
   <div class="team-view-tabs-container">
     <div class="team-view-tabs-nav">
       <button 
         type="button" 
         class="team-view-tab-btn" 
         class:active={activeTab === 'wochenplan'}
-        onclick={() => switchTab('wochenplan')}
+        onclick={() => { switchTab('wochenplan'); isOrgaOpen = false; }}
       >
         <span class="tab-icon">📅</span>
         <span class="tab-label">Wochenplan</span>
@@ -1149,7 +1221,7 @@
         type="button" 
         class="team-view-tab-btn seminar-tab-btn" 
         class:active={activeTab === 'seminare'}
-        onclick={() => switchTab('seminare')}
+        onclick={() => { switchTab('seminare'); isOrgaOpen = false; }}
         title="Zur Seminarplanung & aktuellen Wochenseminaren"
       >
         <span class="tab-icon">🧘‍♀️</span>
@@ -1160,10 +1232,82 @@
           <span class="tab-badge seminar-badge" style="background: #ea580c; color: #fff;">{coreCount || activeSemList.length}</span>
         {/if}
       </button>
+
+      <!-- Orga Dropdown Tab -->
+      <div class="team-tab-dropdown-container" bind:this={orgaDropdownRef}>
+        <button 
+          type="button" 
+          class="team-view-tab-btn orga-tab-btn" 
+          class:active={activeTab === 'raumbelegung' || activeTab === 'autoorga' || activeTab === 'ebikeorga'}
+          onclick={(e) => { e.stopPropagation(); isOrgaOpen = !isOrgaOpen; }}
+          aria-haspopup="true"
+          aria-expanded={isOrgaOpen}
+          title="Organisatorische Übersichten: Raumbelegung, Autoorga, E-Bike Orga"
+        >
+          <span class="tab-icon">📋</span>
+          <span class="tab-label">Orga</span>
+          {#if activeTab === 'raumbelegung'}
+            <span class="active-sub-indicator">Raum</span>
+          {:else if activeTab === 'autoorga'}
+            <span class="active-sub-indicator">Auto</span>
+          {:else if activeTab === 'ebikeorga'}
+            <span class="active-sub-indicator">E-Bike</span>
+          {/if}
+          <span class="tab-dropdown-chevron" class:open={isOrgaOpen}>▾</span>
+        </button>
+
+        {#if isOrgaOpen}
+          <div class="team-tab-dropdown-menu" role="menu">
+            <button 
+              type="button" 
+              role="menuitem"
+              class="team-tab-dropdown-item" 
+              class:item-active={activeTab === 'raumbelegung'}
+              onclick={() => { switchTab('raumbelegung'); isOrgaOpen = false; }}
+            >
+              <span class="dropdown-item-icon">🏛️</span>
+              <span class="dropdown-item-label">Raumbelegung</span>
+              {#if activeTab === 'raumbelegung'}
+                <span class="dropdown-item-check">✓</span>
+              {/if}
+            </button>
+
+            <button 
+              type="button" 
+              role="menuitem"
+              class="team-tab-dropdown-item" 
+              class:item-active={activeTab === 'autoorga'}
+              onclick={() => { switchTab('autoorga'); isOrgaOpen = false; }}
+              title="Ashram-Auto reservieren (Wochen-, Monats- und Jahresansicht)"
+            >
+              <span class="dropdown-item-icon">🚗</span>
+              <span class="dropdown-item-label">Autoorga</span>
+              {#if activeTab === 'autoorga'}
+                <span class="dropdown-item-check">✓</span>
+              {/if}
+            </button>
+
+            <button 
+              type="button" 
+              role="menuitem"
+              class="team-tab-dropdown-item" 
+              class:item-active={activeTab === 'ebikeorga'}
+              onclick={() => { switchTab('ebikeorga'); isOrgaOpen = false; }}
+              title="Ashram E-Bike reservieren (Wochen-, Monats- und Jahresansicht)"
+            >
+              <span class="dropdown-item-icon">🚲</span>
+              <span class="dropdown-item-label">E-Bike Orga</span>
+              {#if activeTab === 'ebikeorga'}
+                <span class="dropdown-item-check">✓</span>
+              {/if}
+            </button>
+          </div>
+        {/if}
+      </div>
     </div>
   </div>
 
-  {#if selectedTeacher && activeTab !== 'seminare'}
+  {#if selectedTeacher && activeTab !== 'seminare' && activeTab !== 'raumbelegung' && activeTab !== 'autoorga' && activeTab !== 'ebikeorga'}
     {@const currentWeekNum = currentPlan?.targetWeekCode ? parseInt(currentPlan.targetWeekCode.split('-W')[1], 10) : getWeekNumber(getMondayOfCurrentWeek())}
     <div class="personal-teacher-header-banner animate-fade-in" class:yla-banner={activeTab === 'yla4' || activeTab === 'yla4_w3' || activeTab === 'yla4_w4'}>
       <div class="personal-banner-top-row">
@@ -1247,14 +1391,24 @@
             {/if}
           </div>
         </div>
-        <button 
-          type="button" 
-          class="btn btn-secondary btn-small reset-filter-btn" 
-          onclick={() => selectTeacher('')}
-          title="Zurück zur Gesamtübersicht"
-        >
-          ✕ Gesamtübersicht
-        </button>
+        <div class="personal-banner-actions">
+          <button
+            type="button"
+            class="btn btn-secondary btn-small print-trigger-btn"
+            onclick={() => (isPrintModalOpen = true)}
+            title="Persönlichen Wochenplan oder gesamten Wochenplan drucken"
+          >
+            🖨️ Drucken
+          </button>
+          <button 
+            type="button" 
+            class="btn btn-secondary btn-small reset-filter-btn" 
+            onclick={() => selectTeacher('')}
+            title="Zurück zur Gesamtübersicht"
+          >
+            ✕ Gesamtübersicht
+          </button>
+        </div>
       </div>
 
       {#if activeTab === 'wochenplan' && (isWeekApproved || isNextWeekApproved || selectedTeacherSeminarSlots.length > 0 || selectedTeacherYlaSlots.length > 0)}
@@ -1334,15 +1488,43 @@
     </div>
   {/if}
 
-  {#if activeTab === 'seminare'}
+  {#if activeTab === 'raumbelegung'}
+    <RoomOccupancyView
+      courses={occupancyCourses}
+      {rooms}
+      {teachers}
+      {currentPlan}
+      currentWeekCode={activeWeekCode}
+      isAdmin={false}
+      initialRoomId={page.url.searchParams.get('room') || 'room-2'}
+      onNavigateWeek={(delta) => navigateWeek(delta)}
+      onGoToCurrentWeek={goToCurrentWeek}
+      onClose={() => switchTab('wochenplan')}
+    />
+  {:else if activeTab === 'seminare'}
     <SeminarScheduleView
       currentWeekCode={activeWeekCode}
       onNavigateWeek={(delta) => navigateWeek(delta)}
       onGoToCurrentWeek={goToCurrentWeek}
+      onSwitchToOccupancy={(roomId) => switchTab('raumbelegung', roomId)}
       onClose={() => switchTab('wochenplan')}
       isAdmin={false}
       {selectedTeacher}
       onlyMySlots={onlyMySlotsParam}
+    />
+  {:else if activeTab === 'autoorga'}
+    <AshramCarCalendarView
+      isAdmin={false}
+      defaultDriverName={selectedTeacher?.name || ''}
+      {teachers}
+      onClose={() => switchTab('wochenplan')}
+    />
+  {:else if activeTab === 'ebikeorga'}
+    <AshramEBikeCalendarView
+      isAdmin={false}
+      defaultDriverName={selectedTeacher?.name || ''}
+      {teachers}
+      onClose={() => switchTab('wochenplan')}
     />
   {:else}
   <!-- Calendar Roster Grid (Desktop Only) -->
@@ -1359,7 +1541,20 @@
           </div>
 
         <div class="action-buttons-group">
-          <button type="button" class="btn btn-secondary btn-small" onclick={() => window.print()}>
+          <button 
+            type="button" 
+            class="btn btn-secondary btn-small" 
+            onclick={() => switchTab('raumbelegung')}
+            title="Transparente Raumbelegung für Räume (Radha-Krishna, Sita-Ram, Hanuman, Tripura, Devi) ansehen"
+          >
+            🏛️ Raumbelegung
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary btn-small print-trigger-btn"
+            onclick={() => (isPrintModalOpen = true)}
+            title="Wochenplan oder persönlichen Plan für eine Person drucken"
+          >
             🖨️ Drucken
           </button>
           <button type="button" class="btn btn-secondary btn-small fullscreen-toggle-btn" onclick={toggleFullscreen}>
@@ -1686,12 +1881,12 @@
                         <div class="puja-card-body">
                           <div class="puja-img-wrapper">
                             <img 
-                              src={sivanandaImg || '/sivananda.png'} 
+                              src={sivanandaImg || appPath('/sivananda.png')} 
                               alt="Swami Sivananda" 
                               class="puja-sivananda-portrait" 
                               loading="eager"
                               decoding="async"
-                              onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/sivananda.png'; }}
+                              onerror={(e) => { (e.currentTarget as HTMLImageElement).src = appPath('/sivananda.png'); }}
                             />
                             <span class="puja-om-sparkle">🕉️</span>
                           </div>
@@ -1760,6 +1955,22 @@
         KW {currentPlan?.targetWeekCode ? parseInt(currentPlan.targetWeekCode.split('-W')[1], 10) : getWeekNumber(getMondayOfCurrentWeek())} ({getDayDateString(5, false)} – {getDayDateString(5, true)})
       </span>
       <button type="button" class="btn btn-secondary btn-small" onclick={() => navigateWeek(1)}>▶</button>
+      <button 
+        type="button" 
+        class="btn btn-secondary btn-small" 
+        onclick={() => switchTab('raumbelegung')}
+        title="Transparente Raumbelegung ansehen"
+      >
+        🏛️ Räume
+      </button>
+      <button
+        type="button"
+        class="btn btn-secondary btn-small print-trigger-btn"
+        onclick={() => (isPrintModalOpen = true)}
+        title="Wochenplan oder persönlichen Plan für eine Person drucken"
+      >
+        🖨️ Drucken
+      </button>
     </div>
 
     {#if !isWeekApproved && !(selectedTeacher && (selectedTeacherSeminarSlots.length > 0 || selectedTeacherYlaSlots.length > 0))}
@@ -1904,12 +2115,12 @@
                 <div class="puja-mobile-body">
                   <div class="puja-img-wrapper mobile">
                     <img 
-                      src={sivanandaImg || '/sivananda.png'} 
+                      src={sivanandaImg || appPath('/sivananda.png')} 
                       alt="Swami Sivananda" 
                       class="puja-sivananda-portrait mobile" 
                       loading="eager"
                       decoding="async"
-                      onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/sivananda.png'; }}
+                      onerror={(e) => { (e.currentTarget as HTMLImageElement).src = appPath('/sivananda.png'); }}
                     />
                     <span class="puja-om-sparkle">🕉️</span>
                   </div>
@@ -1963,6 +2174,28 @@
     <span>Yoga Vidya Nordsee © 2026</span>
   </footer>
 </div>
+
+<WochenplanPrintModal
+  open={isPrintModalOpen}
+  weekCode={activeWeekCode}
+  weekNumber={activeWeekNumber}
+  dateRangeLabel={`${getDayDateString(5, false)} – ${getDayDateString(5, true)}`}
+  days={printDayColumns}
+  {courses}
+  {endFridayCourses}
+  teachers={allFilterableTeachers}
+  {rooms}
+  {registeredSeminars}
+  initialTeacherId={selectedTeacher?.id || ''}
+  initialRoomId="all"
+  isAdmin={false}
+  {isWeekApproved}
+  {isNextWeekApproved}
+  getTeacherDisplayName={(id, name) => getTeacherDisplayName(id, name, false)}
+  {isTeacherVisibleForCourse}
+  {getCourseColor}
+  onClose={() => (isPrintModalOpen = false)}
+/>
 
 <style>
   .view-page-container {
@@ -2047,6 +2280,119 @@
     border-color: #7e22ce;
     color: #ffffff;
     box-shadow: 0 4px 14px rgba(126, 34, 206, 0.3);
+  }
+
+  .team-view-tab-btn.orga-tab-btn.active {
+    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    border-color: #0369a1;
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(2, 132, 199, 0.3);
+  }
+
+  .team-tab-dropdown-container {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .active-sub-indicator {
+    font-size: 0.72rem;
+    font-weight: 700;
+    opacity: 0.95;
+    background: rgba(255, 255, 255, 0.25);
+    color: #ffffff;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    margin-left: 0.2rem;
+  }
+
+  .team-view-tab-btn:not(.active) .active-sub-indicator {
+    background: #e2e8f0;
+    color: #475569;
+  }
+
+  .tab-dropdown-chevron {
+    font-size: 0.8rem;
+    margin-left: 0.15rem;
+    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    display: inline-block;
+  }
+
+  .tab-dropdown-chevron.open {
+    transform: rotate(180deg);
+  }
+
+  .team-tab-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 210px;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 14px;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+    padding: 0.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    z-index: 1000;
+    animation: fadeInMenu 0.15s ease-out;
+  }
+
+  @keyframes fadeInMenu {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .team-tab-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #334155;
+    font-size: 0.9rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+    box-sizing: border-box;
+    transition: all 0.15s ease;
+  }
+
+  .team-tab-dropdown-item:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+    transform: translateX(2px);
+  }
+
+  .team-tab-dropdown-item.item-active {
+    background: #e0f2fe;
+    color: #0369a1;
+    font-weight: 700;
+  }
+
+  .dropdown-item-icon {
+    font-size: 1.1rem;
+  }
+
+  .dropdown-item-label {
+    flex: 1;
+  }
+
+  .dropdown-item-check {
+    color: #0284c7;
+    font-weight: 800;
+    font-size: 0.9rem;
+    margin-left: 0.35rem;
   }
 
   .tab-icon {
@@ -2257,6 +2603,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
     padding: 0.75rem 1rem;
     background: #f1f5f9;
     border-radius: 8px;
@@ -2267,6 +2615,35 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
+  }
+
+  .action-buttons-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .personal-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .print-trigger-btn {
+    font-weight: 700;
+    color: #960040;
+    border-color: #f3c6d3;
+    background: #fff5f8;
+    cursor: pointer;
+  }
+
+  .print-trigger-btn:hover {
+    background: #960040;
+    color: #ffffff;
+    border-color: #960040;
   }
 
   .week-title-badge {
@@ -3947,11 +4324,13 @@
     }
 
     /* Hide UI elements that shouldn't be printed */
-    .view-header, 
+    .view-header,
+    .team-view-tabs-container,
     .grid-controls-row, 
     .mobile-only-agenda, 
     .personal-teacher-header-banner,
-    .unapproved-week-notice {
+    .unapproved-week-notice,
+    .view-footer-info {
       display: none !important;
     }
 

@@ -1,4 +1,5 @@
 import { db, getLocalDateForDay, type Course, type Room, type Teacher, type WeekPlan } from './db';
+import { appPath } from './paths';
 
 export type CourseCategory =
   | 'Geführte Meditation'
@@ -1086,7 +1087,7 @@ export async function sendWhatsAppViaServerApi(
   }
 
   try {
-    const res = await fetch('/api/whatsapp', {
+    const res = await fetch(appPath('/api/whatsapp'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

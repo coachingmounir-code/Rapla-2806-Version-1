@@ -1,5 +1,6 @@
 // LocalStorage Database helper for Yoga Studio Scheduler
 import { supabase } from './supabaseClient';
+import { appPath } from './paths';
 import wochenplanRules from './data/wochenplan_rules.json' with { type: 'json' };
 import { isDateInYlaRange } from './ylaData';
 import { EXCEL_ABSENCES } from './excel_absences';
@@ -275,6 +276,132 @@ export interface RoomReservation {
   reservedBy?: string; // Name of person / group reserving the room
   notes?: string;
   createdAt?: string;
+  updatedAt?: string;
+  deleted?: boolean; // Soft-Delete (Tombstone), damit Löschungen geräteübergreifend synchronisiert werden
+}
+
+const ROOM_RESERVATIONS_KEY = 'rapla_room_reservations';
+
+// Merges two room reservation lists:
+// - Manual reservations (!id.startsWith('res-seminar-')) are merged by id (newest updatedAt || createdAt wins, tombstones included)
+//   so concurrent room bookings/deletions on different devices never overwrite each other.
+// - Seminar reservations (id.startsWith('res-seminar-')) follow `preferBaseSeminars`.
+export function mergeRoomReservationLists(
+  base: unknown,
+  incoming: unknown,
+  preferBaseSeminars = true
+): RoomReservation[] {
+  const baseArr = Array.isArray(base) ? (base as RoomReservation[]) : [];
+  const incArr = Array.isArray(incoming) ? (incoming as RoomReservation[]) : [];
+
+  const manualMap = new Map<string, RoomReservation>();
+  const addManual = (list: RoomReservation[]) => {
+    for (const item of list) {
+      if (!item || !item.id || item.id.startsWith('res-seminar-')) continue;
+      const existing = manualMap.get(item.id);
+      const itemTs = item.updatedAt || item.createdAt || '';
+      const existingTs = existing ? (existing.updatedAt || existing.createdAt || '') : '';
+      if (!existing || itemTs > existingTs) {
+        manualMap.set(item.id, item);
+      }
+    }
+  };
+  addManual(baseArr);
+  addManual(incArr);
+
+  const baseSeminars = baseArr.filter(r => r && r.id && r.id.startsWith('res-seminar-'));
+  const incSeminars = incArr.filter(r => r && r.id && r.id.startsWith('res-seminar-'));
+  const seminarRes = preferBaseSeminars
+    ? (baseSeminars.length > 0 ? baseSeminars : incSeminars)
+    : (incSeminars.length > 0 ? incSeminars : baseSeminars);
+
+  const manualRes = Array.from(manualMap.values()).sort((x, y) => {
+    const dateCmp = (x.date || x.weekCode || '').localeCompare(y.date || y.weekCode || '');
+    if (dateCmp !== 0) return dateCmp;
+    const timeCmp = (x.startTime || '').localeCompare(y.startTime || '');
+    if (timeCmp !== 0) return timeCmp;
+    return (x.id || '').localeCompare(y.id || '');
+  });
+
+  return [...manualRes, ...seminarRes];
+}
+
+export interface CarReservation {
+  id: string;
+  date: string;         // YYYY-MM-DD (Startdatum)
+  endDate?: string;     // YYYY-MM-DD (Enddatum, standardmäßig = date, ermöglicht auch mehrtägige Reservierungen)
+  startTime: string;    // "HH:MM" (z. B. "09:00")
+  endTime: string;      // "HH:MM" (z. B. "11:30")
+  isFullDay?: boolean;  // Ganztägig reserviert
+  reservedBy: string;   // Name der Person (z. B. Sevaka / Teammitglied)
+  purpose: string;      // Anlass / Zweck (z. B. "Einkauf / Besorgung", "Bahnhof-Abholung", "Arzttermin", etc.)
+  destination?: string; // Zielort / Strecke (z. B. "Schortens / Wilhelmshaven / Bahnhof Sande")
+  passengers?: string;  // Mitfahrende / Abzuholende Gäste (optional)
+  notes?: string;       // Weitere Hinweise (optional)
+  color?: string;       // Farbakzent im Kalender
+  createdAt?: string;
+  updatedAt?: string;
+  deleted?: boolean;    // Soft-Delete (Tombstone), damit Löschungen geräteübergreifend synchronisiert werden
+}
+
+// Merges two car reservation lists by id (newest updatedAt wins, tombstones included).
+// Guarantees that entries created on different devices never overwrite each other.
+export function mergeCarReservationLists(a: unknown, b: unknown): CarReservation[] {
+  const map = new Map<string, CarReservation>();
+  const add = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list as CarReservation[]) {
+      if (!item || !item.id) continue;
+      const existing = map.get(item.id);
+      if (!existing || (item.updatedAt || item.createdAt || '') > (existing.updatedAt || existing.createdAt || '')) {
+        map.set(item.id, item);
+      }
+    }
+  };
+  add(a);
+  add(b);
+  return Array.from(map.values()).sort((x, y) => {
+    const dateCmp = (x.date || '').localeCompare(y.date || '');
+    if (dateCmp !== 0) return dateCmp;
+    const timeCmp = (x.startTime || '').localeCompare(y.startTime || '');
+    if (timeCmp !== 0) return timeCmp;
+    return (x.id || '').localeCompare(y.id || '');
+  });
+}
+const CAR_RESERVATIONS_KEY = 'rapla_car_reservations';
+
+export function generateCarReservationId(reservedBy: string): string {
+  const slug = (reservedBy || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[äÄ]/g, 'ae')
+    .replace(/[öÖ]/g, 'oe')
+    .replace(/[üÜ]/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'auto';
+  return `car-res-${slug}-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5)}`;
+}
+
+export type EBikeReservation = CarReservation;
+
+export function mergeEBikeReservationLists(a: unknown, b: unknown): EBikeReservation[] {
+  return mergeCarReservationLists(a, b);
+}
+
+const EBIKE_RESERVATIONS_KEY = 'rapla_ebike_reservations';
+
+export function generateEBikeReservationId(reservedBy: string): string {
+  const slug = (reservedBy || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[äÄ]/g, 'ae')
+    .replace(/[öÖ]/g, 'oe')
+    .replace(/[üÜ]/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'ebike';
+  return `ebike-res-${slug}-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5)}`;
 }
 
 export interface Course {
@@ -282,6 +409,8 @@ export interface Course {
   name: string; // e.g. "Hatha Yoga Flow"
   style: string; // e.g. "Hatha"
   dayOfWeek: number; // 0 = Sunday, 1 = Monday, etc.
+  dayIndex?: number; // 0 to 7 (8-day view: 0=Start-Fr, 1=Sa, 2=So, 3=Mo, 4=Di, 5=Mi, 6=Do, 7=End-Fr)
+  isEndFriday?: boolean; // True if scheduled on the concluding Friday of the week
   startTime: string; // "HH:MM"
   endTime: string; // "HH:MM"
   roomId: string;
@@ -17395,6 +17524,1819 @@ const DEFAULT_WEEK_PLANS: WeekPlan[] = [
     "targetWeekCode": "2026-W51",
     "courses": SPECIAL_2026_W51_DEC_COURSES.map(c => ({ ...c })),
     "createdAt": "2026-12-05T15:00:00.000Z"
+  },
+  {
+    "id": "plan-pre-2026-W52",
+    "name": "Vorplanung 2026-W52 (18.12. – 24.12.)",
+    "status": "draft",
+    "isApproved": false,
+    "manuallyUnapproved": true,
+    "targetWeekCode": "2026-W52",
+    "seminarLeaderIds": [
+      "teacher-gen-karuna-wapke",
+      "teacher-gen-burnie-bansemer",
+      "teacher-gen-pranava-pauly",
+      "teacher-gen-narayani-kedenburg"
+    ],
+    "courses": [
+      {
+        "id": "course-2026-W52-1",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-mouniir-jaber",
+        "teacherName": "Mounir",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-2",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-alexander-melior",
+        "teacherName": "Alexander",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-3",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-alexander-melior",
+        "teacherName": "Alexander",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-4",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "teacherName": "Anjali",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-5",
+        "name": "Gemeinsame Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-6",
+        "name": "Hausführung",
+        "style": "Sonstiges",
+        "dayOfWeek": 5,
+        "startTime": "19:00",
+        "endTime": "19:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-christopher",
+        "teacherName": "Christopher",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-7",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "teacherName": "Anjali",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-8",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-9",
+        "name": "Satsang Einführung",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "20:00",
+        "endTime": "20:35",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-christopher",
+        "teacherName": "Christopher",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-10",
+        "name": "Fortgeschrittenes Pranayama",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "06:00",
+        "endTime": "06:50",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "teacherName": "Abha",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-11",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "teacherName": "Nirmaya",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-12",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "teacherName": "Anjali",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-13",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "teacherName": "Nirmaya",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-14",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-15",
+        "name": "Anfänger Yin Yoga",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "teacherName": "Abha",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-16",
+        "name": "Mittelstufe Mantrayogastunde",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "teacherName": "Anjali",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-17",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "teacherName": "Abha",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-18",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "20:00",
+        "endTime": "22:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-19",
+        "name": "Fortgeschrittenes Pranayama",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "06:00",
+        "endTime": "06:50",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "teacherName": "burnie",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-20",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-christopher",
+        "teacherName": "Christopher",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-21",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "teacherName": "Nirmaya",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-22",
+        "name": "Pavanmukt Asana",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "teacherName": "burnie",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-23",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-chandrashekara",
+        "teacherName": "Chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-24",
+        "name": "Gemeinsame Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-25",
+        "name": "Hausführung",
+        "style": "Sonstiges",
+        "dayOfWeek": 0,
+        "startTime": "19:00",
+        "endTime": "19:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-mouniir-jaber",
+        "teacherName": "Mounir",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-26",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-mouniir-jaber",
+        "teacherName": "Mounir",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-27",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-28",
+        "name": "Satsang Einführung",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "20:00",
+        "endTime": "20:35",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "teacherName": "Nirmaya",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-29",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "teacherName": "Hu",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-30",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "teacherName": "burnie",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-31",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "teacherName": "Nirmaya",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-32",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "teacherName": "Pranava",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-33",
+        "name": "Anfänger Rückenstunde",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "teacherName": "Abha",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-34",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "teacherName": "burnie",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-35",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-nirmaya-fodor",
+        "teacherName": "Nirmaya",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-36",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "teacherName": "Abha",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-37",
+        "name": "Entspannungsangebot: Klangreise",
+        "style": "Entspannung",
+        "dayOfWeek": 1,
+        "startTime": "21:10",
+        "endTime": "22:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "teacherName": "Pranava",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-38",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 2,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-alexander-melior",
+        "teacherName": "Alexander",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-39",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 2,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "teacherName": "Abha",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-40",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-41",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-chandrashekara",
+        "teacherName": "Chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-42",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "teacherName": "Abha",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-43",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-alexander-melior",
+        "teacherName": "Alexander",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-44",
+        "name": "Meditativer Spaziergang",
+        "style": "Entspannung",
+        "dayOfWeek": 2,
+        "startTime": "19:30",
+        "endTime": "20:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "teacherName": "Pranava",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-45",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 2,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-christopher",
+        "teacherName": "Christopher",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-46",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-chandrashekara",
+        "teacherName": "Chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-47",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "teacherName": "burnie",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-48",
+        "name": "Gemeinsame Stunde",
+        "style": "Hatha",
+        "dayOfWeek": 3,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "teacherName": "burnie",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-49",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-chandrashekara",
+        "teacherName": "Chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-50",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-51",
+        "name": "Entspannungsangebot: Yogageschichten am Kamin",
+        "style": "Entspannung",
+        "dayOfWeek": 3,
+        "startTime": "21:10",
+        "endTime": "22:00",
+        "roomId": "room-6",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "teacherName": "Hu",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-52",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "teacherName": "Pranava",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-53",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "teacherName": "Narayani",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-54",
+        "name": "Gemeinsame Stunde",
+        "style": "Hatha",
+        "dayOfWeek": 4,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "teacherName": "Narayani",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-55",
+        "name": "Gemeinsame Stunde",
+        "style": "Hatha",
+        "dayOfWeek": 4,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "teacherName": "Pranava",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-56",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "teacherName": "Hu",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-57",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "teacherName": "Karuna",
+        "isAiPlanned": true,
+        "status": "draft"
+      },
+      {
+        "id": "course-2026-W52-58",
+        "name": "Entspannungsangebot: Yogageschichten am Kamin",
+        "style": "Entspannung",
+        "dayOfWeek": 4,
+        "startTime": "21:10",
+        "endTime": "22:00",
+        "roomId": "room-6",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "teacherName": "Hu",
+        "isAiPlanned": true,
+        "status": "draft"
+      }
+    ],
+    "createdAt": "2026-12-11T11:51:24.715Z",
+    "lastEditedAt": "2026-12-11T11:51:24.715Z"
+  },
+  {
+    "id": "plan-pre-2026-W53",
+    "name": "Vorplanung 2026-W53 (25.12. – 31.12.)",
+    "status": "draft",
+    "isApproved": false,
+    "manuallyUnapproved": true,
+    "hasManualEdits": true,
+    "isManualOnly": false,
+    "targetWeekCode": "2026-W53",
+    "deletedCourseIds": [
+      "course-1797081913577",
+      "course-2026-W53-course-def-61"
+    ],
+    "seminarLeaderIds": [
+      "teacher-gen-narayani-kedenburg"
+    ],
+    "courses": [
+      {
+        "id": "course-2026-W53-course-def-19",
+        "name": "Fortgeschrittenes Pranayama",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "06:00",
+        "endTime": "06:50",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-20",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-christopher",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Christopher",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-21",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-22",
+        "name": "Anfänger: Yoga Vidya meets Pawanmuktasana",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-23",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Chandrashekara",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-24",
+        "name": "Anfänger Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Pranava",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-25",
+        "name": "Mittelstufe Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 0,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": true,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna",
+        "fixedAgreementRemoved": false,
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-hf-so",
+        "name": "Hausführung",
+        "style": "Sonstiges",
+        "dayOfWeek": 0,
+        "startTime": "19:00",
+        "endTime": "19:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-mouniir-jaber",
+        "isAiPlanned": true,
+        "status": "draft",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "teacherName": "Mounir",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-26",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Narayani",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-27",
+        "name": "Satsang Einführung",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "20:00",
+        "endTime": "20:35",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Hu",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-28",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 0,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": true,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna",
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "fixedAgreementRemoved": false
+      },
+      {
+        "id": "course-2026-W53-course-def-29",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Hu",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-30",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-31",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-32",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Abha",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-33",
+        "name": "Anfänger Rückenstunde",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": true,
+        "agreedTeacherId": "teacher-gen-pranava-pauly",
+        "agreedTeacherName": "Pranava",
+        "fixedAgreementRemoved": false,
+        "teacherName": "Pranava",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-34",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 1,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Narayani",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-35",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-christopher",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Christopher",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-36",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 1,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Narayani",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "isFixedAgreement": true,
+        "fixedAgreementRemoved": false,
+        "agreedTeacherId": "teacher-gen-narayani-kedenburg",
+        "agreedTeacherName": "Narayani"
+      },
+      {
+        "id": "course-2026-W53-course-def-37",
+        "name": "Entspannungsangebot: Klangreise",
+        "style": "Entspannung",
+        "dayOfWeek": 1,
+        "startTime": "21:10",
+        "endTime": "22:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Pranava",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-38",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 2,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-alexander-melior",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Alexander",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-39",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 2,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-40",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": true,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna",
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "fixedAgreementRemoved": false
+      },
+      {
+        "id": "course-2026-W53-course-def-41",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-42",
+        "name": "Anfänger Yin Yoga",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "fixedAgreementRemoved": true,
+        "teacherName": "Abha",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-43",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 2,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": true,
+        "agreedTeacherId": "teacher-gen-narayani-kedenburg",
+        "agreedTeacherName": "Narayani",
+        "fixedAgreementRemoved": false,
+        "teacherName": "Narayani",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-44",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 2,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Abha",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-45",
+        "name": "Meditativer Spaziergang",
+        "style": "Entspannung",
+        "dayOfWeek": 2,
+        "startTime": "19:30",
+        "endTime": "20:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Pranava",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-46",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-47",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-narayani-kedenburg",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Narayani",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-48",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 3,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-alexander-melior",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": true,
+        "agreedTeacherId": "teacher-gen-alexander-melior",
+        "agreedTeacherName": "Alexander",
+        "fixedAgreementRemoved": false,
+        "teacherName": "Alexander",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-49",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 3,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-50",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-chandrashekara",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Chandrashekara",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-51",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 3,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": true,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna",
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "fixedAgreementRemoved": false
+      },
+      {
+        "id": "course-2026-W53-course-def-52",
+        "name": "Entspannungsangebot: Yogageschichten am Kamin",
+        "style": "Entspannung",
+        "dayOfWeek": 3,
+        "startTime": "21:10",
+        "endTime": "22:00",
+        "roomId": "room-6",
+        "teacherId": "teacher-gen-hu-buerkle",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Hu",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-53",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-custom-regina",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Regina",
+        "lastEditedAt": "2026-12-22T08:49:55.020Z",
+        "isManuallyEdited": true
+      },
+      {
+        "id": "course-2026-W53-course-def-54",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Abha",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-55",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 4,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "fixedAgreementRemoved": true,
+        "teacherName": "Abha",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-56",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 4,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": false,
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "fixedAgreementRemoved": true,
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:49:55.020Z",
+        "isManuallyEdited": true
+      },
+      {
+        "id": "course-2026-W53-course-def-57",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 4,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-burnie-bansemer",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "burnie",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-58",
+        "name": "Mittelstufe Mantrayogastunde",
+        "style": "Hatha",
+        "dayOfWeek": 4,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-59",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-anjali-gelzleichter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Anjali",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-60",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 4,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "isFixedAgreement": true,
+        "fixedAgreementRemoved": false,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna"
+      },
+      {
+        "id": "course-2026-W53-course-def-1",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-mouniir-jaber",
+        "isAiPlanned": true,
+        "isManuallyEdited": true,
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "teacherName": "Mounir"
+      },
+      {
+        "id": "course-2026-W53-course-def-2",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-alexander-melior",
+        "isAiPlanned": true,
+        "isManuallyEdited": true,
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "teacherName": "Alexander"
+      },
+      {
+        "id": "course-2026-W53-course-def-3",
+        "name": "Anfänger Rücken",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-karma-tanja-eichenmueller",
+        "teacherName": "Tanja",
+        "isAiPlanned": false,
+        "isManuallyEdited": true,
+        "lastEditedAt": "2026-12-19T08:57:26.280Z",
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null
+      },
+      {
+        "id": "course-2026-W53-course-def-4",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-chandrashekara",
+        "isAiPlanned": true,
+        "isManuallyEdited": true,
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "teacherName": "Chandrashekara"
+      },
+      {
+        "id": "course-2026-W53-course-def-5",
+        "name": "Anfänger Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Pranava",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "isFixedAgreement": true,
+        "fixedAgreementRemoved": false,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna",
+        "agreementNotes": "Fest vereinbart für Karuna (Anfänger Ankommensstunde) – Ausnahme: Steht Chandrashekara am Freitag 16:30 Uhr nicht für die Mittelstufe zur Verfügung (er gibt nur Mittelstufen), übernimmt Karuna stattdessen die Mittelstufe."
+      },
+      {
+        "id": "course-2026-W53-course-def-6",
+        "name": "Mittelstufe Ankommensstunde",
+        "style": "Hatha",
+        "dayOfWeek": 5,
+        "startTime": "16:30",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "fixedAgreementRemoved": true,
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-hf-fr",
+        "name": "Hausführung",
+        "style": "Sonstiges",
+        "dayOfWeek": 5,
+        "startTime": "19:00",
+        "endTime": "19:30",
+        "roomId": "room-7",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "teacherName": "Pranava",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-7",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-teresa-allgaeu",
+        "isAiPlanned": true,
+        "isManuallyEdited": true,
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null,
+        "teacherName": "Teresa"
+      },
+      {
+        "id": "course-2026-W53-course-def-8",
+        "name": "Satsang Einführung",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "20:00",
+        "endTime": "20:35",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Pranava",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-9",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 5,
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "isFixedAgreement": true,
+        "fixedAgreementRemoved": false,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna"
+      },
+      {
+        "id": "course-2026-W53-course-def-10",
+        "name": "Fortgeschrittenes Pranayama",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "06:00",
+        "endTime": "06:50",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-11",
+        "name": "Geführte Meditation",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "07:00",
+        "endTime": "07:30",
+        "roomId": "room-5",
+        "teacherId": "teacher-custom-regina",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Regina",
+        "lastEditedAt": "2026-12-22T08:49:55.020Z",
+        "isManuallyEdited": true
+      },
+      {
+        "id": "course-2026-W53-course-def-12",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "07:00",
+        "endTime": "08:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Abha",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-13",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-pranava-pauly",
+        "isAiPlanned": false,
+        "status": "draft",
+        "teacherName": "Pranava",
+        "lastEditedAt": "2026-12-22T08:49:55.020Z",
+        "isManuallyEdited": true
+      },
+      {
+        "id": "course-2026-W53-course-def-14",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "09:15",
+        "endTime": "11:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-karma-tanja-eichenmueller",
+        "teacherName": "Tanja",
+        "isAiPlanned": false,
+        "isManuallyEdited": true,
+        "lastEditedAt": "2026-12-13T11:33:25.746Z",
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null
+      },
+      {
+        "id": "course-1797689178217",
+        "name": "Sevakaschulung",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "14:30",
+        "endTime": "18:00",
+        "roomId": "room-3",
+        "teacherId": "teacher-gen-christopher",
+        "teacherName": "Karuna , Christopher, Teresa, Suryani",
+        "isAiPlanned": false,
+        "isManuallyEdited": true,
+        "lastEditedAt": "2026-12-19T14:06:19.217Z",
+        "status": "draft",
+        "isFixedAgreement": false,
+        "agreedTeacherId": null
+      },
+      {
+        "id": "course-2026-W53-course-def-15",
+        "name": "Anfänger",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-alexander-melior",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Alexander",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-16",
+        "name": "Mittelstufe",
+        "style": "Hatha",
+        "dayOfWeek": 6,
+        "startTime": "16:15",
+        "endTime": "18:00",
+        "roomId": "room-5",
+        "teacherId": "teacher-gen-abha-morkoetter",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Abha",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-17",
+        "name": "Om Namo Narayanaya",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "19:30",
+        "endTime": "20:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-guest-1791278735445",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Suryani",
+        "lastEditedAt": "2026-12-22T08:40:19.746Z",
+        "isManuallyEdited": false
+      },
+      {
+        "id": "course-2026-W53-course-def-18",
+        "name": "Satsang",
+        "style": "Meditation",
+        "dayOfWeek": 6,
+        "startTime": "20:00",
+        "endTime": "22:00",
+        "roomId": "room-2",
+        "teacherId": "teacher-gen-karuna-wapke",
+        "isAiPlanned": true,
+        "status": "draft",
+        "teacherName": "Karuna",
+        "lastEditedAt": "2026-12-22T08:45:56.498Z",
+        "isManuallyEdited": false,
+        "isFixedAgreement": true,
+        "fixedAgreementRemoved": false,
+        "agreedTeacherId": "teacher-gen-karuna-wapke",
+        "agreedTeacherName": "Karuna"
+      }
+    ],
+    "createdAt": "2026-08-01T08:00:00.000Z",
+    "lastEditedAt": "2026-12-22T08:49:55.020Z"
   }
 ];
 
@@ -17409,8 +19351,169 @@ let lastCloudSyncAt = 0;
 let lastCloudSyncError: string | null = null;
 let lastCloudSyncSource: 'proxy' | 'supabase' | null = null;
 let lastSyncedHashes: Record<string, string> = {};
+let latestSseHashes: Record<string, string> = {};
 const inFlightUpserts = new Map<string, Promise<boolean>>();
 const inFlightTaskTokens = new Map<string, object>();
+let serverEventsSource: EventSource | null = null;
+let serverEventsConnected = false;
+let serverEventsHasOpenedOnce = false;
+let lastSseActivityAt = 0;
+let serverEventsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+const pendingSseRefreshKeys = new Set<string>();
+let sseRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleSseKeyRefresh(key: string): void {
+  if (typeof window === 'undefined' || !key) return;
+  pendingSseRefreshKeys.add(key);
+  if (sseRefreshTimer) return;
+  sseRefreshTimer = setTimeout(() => {
+    sseRefreshTimer = null;
+    const keys = Array.from(pendingSseRefreshKeys);
+    pendingSseRefreshKeys.clear();
+    if (keys.length > 0) {
+      db.checkCloudUpdates(keys).catch(() => {});
+    }
+  }, 60);
+}
+
+function applyIncomingReservationPayload(
+  key: typeof CAR_RESERVATIONS_KEY | typeof EBIKE_RESERVATIONS_KEY,
+  rawValue: string,
+  hash?: string,
+  source = 'sse-direct'
+): boolean {
+  const remoteParsed = JSON.parse(rawValue);
+  const currentStr = safeStorageGet(key);
+  const prevMemStr = inMemoryStore[key] !== undefined ? JSON.stringify(inMemoryStore[key]) : null;
+  const localList = getStored<CarReservation[]>(key, []);
+  const merged = mergeCarReservationLists(remoteParsed, localList);
+  const mergedStr = JSON.stringify(merged);
+  let changed = false;
+
+  if (currentStr !== mergedStr || prevMemStr !== mergedStr) {
+    changed = true;
+    safeStorageSet(key, mergedStr);
+  }
+  inMemoryStore[key] = merged;
+
+  const remoteNormalizedStr = JSON.stringify(mergeCarReservationLists(remoteParsed, []));
+  const pendingKeys = getPendingSyncKeys();
+  if ((mergedStr !== remoteNormalizedStr || pendingKeys.has(key)) && !inFlightUpserts.has(key)) {
+    upsertKeyToCloud(key, mergedStr);
+  } else if (mergedStr === remoteNormalizedStr) {
+    clearKeyPendingSync(key);
+  }
+
+  if (hash) {
+    lastSyncedHashes[key] = hash;
+  }
+
+  if (changed && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source, key } }));
+  }
+  return changed;
+}
+
+function connectServerEvents(forceReconnect = false): void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+  if (serverEventsReconnectTimer) {
+    clearTimeout(serverEventsReconnectTimer);
+    serverEventsReconnectTimer = null;
+  }
+  if (serverEventsSource) {
+    const isStale = serverEventsConnected && lastSseActivityAt > 0 && Date.now() - lastSseActivityAt > 30000;
+    if (!forceReconnect && !isStale && serverEventsSource.readyState !== EventSource.CLOSED) {
+      return;
+    }
+    try {
+      serverEventsSource.close();
+    } catch {}
+    serverEventsSource = null;
+    serverEventsConnected = false;
+    (window as any).__rapla_sse_connected = false;
+  }
+
+  try {
+    const es = new EventSource(appPath('/api/cloud-state/events'));
+    serverEventsSource = es;
+
+    const markConnected = () => {
+      if (serverEventsSource !== es) return;
+      const wasReconnect = serverEventsHasOpenedOnce && !serverEventsConnected;
+      serverEventsHasOpenedOnce = true;
+      serverEventsConnected = true;
+      lastSseActivityAt = Date.now();
+      (window as any).__rapla_sse_connected = true;
+      window.dispatchEvent(new CustomEvent('rapla-realtime-status', { detail: { connected: true, status: 'SSE_OPEN' } }));
+      if (wasReconnect) {
+        db.checkCloudUpdates().catch(() => {});
+      }
+    };
+
+    es.addEventListener('open', markConnected);
+    es.addEventListener('ready', markConnected);
+    es.addEventListener('ping', () => {
+      if (serverEventsSource !== es) return;
+      lastSseActivityAt = Date.now();
+      serverEventsConnected = true;
+      (window as any).__rapla_sse_connected = true;
+    });
+
+    es.addEventListener('state-updated', (rawEvent: MessageEvent) => {
+      if (serverEventsSource !== es) return;
+      lastSseActivityAt = Date.now();
+      serverEventsConnected = true;
+      (window as any).__rapla_sse_connected = true;
+      try {
+        const data = JSON.parse(rawEvent.data || '{}') as { key?: string; hash?: string; value?: string };
+        const key = typeof data?.key === 'string' ? data.key : '';
+        const hash = typeof data?.hash === 'string' ? data.hash : '';
+        const inlineValue = typeof data?.value === 'string' ? data.value : null;
+        if (!key) return;
+        if (hash) {
+          latestSseHashes[key] = hash;
+        }
+        if (inFlightUpserts.has(key) || syncDebounceTimers[key]) {
+          return;
+        }
+        // Apply compact reservation updates directly from the SSE payload with zero extra network round-trips
+        if (inlineValue !== null && (key === CAR_RESERVATIONS_KEY || key === EBIKE_RESERVATIONS_KEY)) {
+          applyIncomingReservationPayload(key, inlineValue, hash || undefined, 'sse-direct');
+          return;
+        }
+        if (hash && lastSyncedHashes[key] === hash && inMemoryStore[key] !== undefined) {
+          return;
+        }
+        scheduleSseKeyRefresh(key);
+      } catch (err) {
+        console.warn('[CloudSync] Failed to parse SSE state-updated event:', err);
+      }
+    });
+
+    es.addEventListener('error', () => {
+      if (serverEventsSource !== es) return;
+      serverEventsConnected = false;
+      (window as any).__rapla_sse_connected = false;
+      window.dispatchEvent(new CustomEvent('rapla-realtime-status', { detail: { connected: false, status: 'SSE_ERROR' } }));
+      if (es.readyState === EventSource.CLOSED) {
+        try {
+          es.close();
+        } catch {}
+        serverEventsSource = null;
+        if (!serverEventsReconnectTimer) {
+          serverEventsReconnectTimer = setTimeout(() => {
+            serverEventsReconnectTimer = null;
+            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+              connectServerEvents();
+            }
+          }, 3000);
+        }
+      }
+    });
+  } catch (err) {
+    console.warn('[CloudSync] Could not initialize EventSource live sync:', err);
+  }
+}
 
 const CLOUD_PROXY_TIMEOUT_MS = 10000;
 const CLOUD_META_TIMEOUT_MS = 7000;
@@ -17476,7 +19579,7 @@ async function fetchCloudStateViaProxy(
     if (keys && keys.length > 0) {
       params.set('keys', keys.join(','));
     }
-    const payload = await fetchJsonWithTimeout(`/api/cloud-state?${params.toString()}`, { method: 'GET' }, CLOUD_PROXY_TIMEOUT_MS);
+    const payload = await fetchJsonWithTimeout(appPath(`/api/cloud-state?${params.toString()}`), { method: 'GET' }, CLOUD_PROXY_TIMEOUT_MS);
     if (payload?.ok && Array.isArray(payload.rows)) {
       return { rows: payload.rows, hashes: payload.hashes };
     }
@@ -17487,10 +19590,16 @@ async function fetchCloudStateViaProxy(
   }
 }
 
-async function fetchCloudMetaViaProxy(): Promise<Record<string, string> | null> {
+async function fetchCloudMetaViaProxy(keys?: string[]): Promise<Record<string, string> | null> {
   if (typeof window === 'undefined') return null;
   try {
-    const payload = await fetchJsonWithTimeout(`/api/cloud-state?meta=1&_t=${Date.now()}`, { method: 'GET' }, CLOUD_META_TIMEOUT_MS);
+    const params = new URLSearchParams();
+    params.set('meta', '1');
+    params.set('_t', String(Date.now()));
+    if (keys && keys.length > 0) {
+      params.set('keys', keys.join(','));
+    }
+    const payload = await fetchJsonWithTimeout(appPath(`/api/cloud-state?${params.toString()}`), { method: 'GET' }, CLOUD_META_TIMEOUT_MS);
     if (payload?.ok && payload.hashes && typeof payload.hashes === 'object') {
       return payload.hashes as Record<string, string>;
     }
@@ -17536,7 +19645,7 @@ async function upsertCloudRowResilient(key: string, value: string): Promise<bool
   if (typeof window !== 'undefined') {
     try {
       const payload = await fetchJsonWithTimeout(
-        `/api/cloud-state?_t=${Date.now()}`,
+        appPath(`/api/cloud-state?_t=${Date.now()}`),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -17635,22 +19744,28 @@ if (typeof window !== 'undefined' && !(window as any).__rapla_storage_listener_a
         delete inMemoryStore[event.key];
       }
     }
+    if (event.key.startsWith('rapla_')) {
+      window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: 'storage', key: event.key } }));
+    }
   });
 
   // Automatically re-sync with cloud when user switches back to this tab/browser or regains connectivity
   const triggerVisibilitySync = () => {
-    if (document.visibilityState === 'visible' && Date.now() - lastCloudSyncTime > 2000) {
-      if (!lastCloudSyncOk) {
-        db.initializeCloudSync({ force: true }).catch(() => {});
-      } else {
-        db.checkCloudUpdates().catch(() => {});
+    if (document.visibilityState === 'visible') {
+      connectServerEvents();
+      if (Date.now() - lastCloudSyncTime > 2000) {
+        if (!lastCloudSyncOk) {
+          db.initializeCloudSync({ force: true }).catch(() => {});
+        } else {
+          db.checkCloudUpdates().catch(() => {});
+        }
       }
     }
   };
   document.addEventListener('visibilitychange', triggerVisibilitySync);
   window.addEventListener('focus', triggerVisibilitySync);
   window.addEventListener('online', () => {
-    // Force Realtime channel recreation after switching Wi-Fi networks
+    // Force Realtime & SSE channel recreation after switching Wi-Fi networks
     if ((window as any).__rapla_realtime_channel && supabase) {
       try {
         supabase.removeChannel((window as any).__rapla_realtime_channel);
@@ -17658,6 +19773,7 @@ if (typeof window !== 'undefined' && !(window as any).__rapla_storage_listener_a
       (window as any).__rapla_realtime_channel = null;
       (window as any).__rapla_realtime_connected = false;
     }
+    connectServerEvents(true);
     db.initializeCloudSync({ force: true }).catch(() => {});
   });
 }
@@ -17775,6 +19891,39 @@ async function upsertKeyToCloud(key: string, serializedValue: string): Promise<b
         } catch (mergeErr) {
           console.warn('Could not pre-merge rapla_teachers before upsert:', mergeErr);
         }
+      } else if (key === CAR_RESERVATIONS_KEY || key === EBIKE_RESERVATIONS_KEY) {
+        try {
+          const fetched = await fetchCloudRowsAuthoritative([key]);
+          const remoteRow = fetched?.rows?.find((r) => r.key === key);
+          const remoteList = remoteRow?.value ? JSON.parse(remoteRow.value) : [];
+          const merged = mergeCarReservationLists(
+            mergeCarReservationLists(remoteList, JSON.parse(serializedValue)),
+            inMemoryStore[key]
+          );
+          finalValueToUpsert = JSON.stringify(merged);
+          inMemoryStore[key] = merged;
+          if (typeof window !== 'undefined') {
+            safeStorageSet(key, finalValueToUpsert);
+          }
+        } catch (mergeErr) {
+          console.warn(`Could not pre-merge ${key} before upsert:`, mergeErr);
+        }
+      } else if (key === ROOM_RESERVATIONS_KEY) {
+        try {
+          const fetched = await fetchCloudRowsAuthoritative([ROOM_RESERVATIONS_KEY]);
+          const remoteRow = fetched?.rows?.find((r) => r.key === ROOM_RESERVATIONS_KEY);
+          const remoteList = remoteRow?.value ? JSON.parse(remoteRow.value) : [];
+          const preferRemoteSeminars = isReadOnlyUserRole();
+          const mergedStep1 = mergeRoomReservationLists(remoteList, JSON.parse(serializedValue), preferRemoteSeminars);
+          const merged = mergeRoomReservationLists(mergedStep1, inMemoryStore[ROOM_RESERVATIONS_KEY], preferRemoteSeminars);
+          finalValueToUpsert = JSON.stringify(merged);
+          inMemoryStore[ROOM_RESERVATIONS_KEY] = merged;
+          if (typeof window !== 'undefined') {
+            safeStorageSet(ROOM_RESERVATIONS_KEY, finalValueToUpsert);
+          }
+        } catch (mergeErr) {
+          console.warn('Could not pre-merge room reservations before upsert:', mergeErr);
+        }
       }
 
       const ok = await upsertCloudRowResilient(key, finalValueToUpsert);
@@ -17790,6 +19939,9 @@ async function upsertKeyToCloud(key: string, serializedValue: string): Promise<b
       if (inFlightTaskTokens.get(key) === currentToken) {
         inFlightUpserts.delete(key);
         inFlightTaskTokens.delete(key);
+        if (latestSseHashes[key] && latestSseHashes[key] !== lastSyncedHashes[key]) {
+          scheduleSseKeyRefresh(key);
+        }
       }
     }
   })();
@@ -17811,7 +19963,7 @@ async function setStored<T>(key: string, value: T, immediate = false): Promise<b
   markKeyPendingSync(key);
   let cloudSuccess = true;
 
-  if (supabase) {
+  if (supabase || typeof window !== 'undefined') {
     if (immediate) {
       if (syncDebounceTimers[key]) {
         clearTimeout(syncDebounceTimers[key]);
@@ -17969,23 +20121,36 @@ function normalizeTeachersList(rawTeachers: Teacher[], plansForAutoHeal?: WeekPl
             if (!exists && targetId.startsWith('teacher-')) {
               const cleanName = singleCourseTeacherName || targetId.replace(/^teacher-(karma|guest|gen|custom)-/, '').replace(/-?\d+$/, '');
               const formattedName = cleanName ? cleanName.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : 'Lehrer';
+              const cNameL = (c.name || '').toLowerCase();
+              const cStyleL = (c.style || '').toLowerCase();
+              const isOnnSlot = cNameL.includes('om namo') || cNameL.includes('narayanaya');
+              const isMedSlot = (cNameL.includes('meditation') || cNameL.includes('medi.') || cStyleL.includes('meditation')) && !cNameL.includes('satsang') && !isOnnSlot;
+              const isSatSlot = cNameL.includes('satsang') && !cNameL.includes('einführung') && !cNameL.includes('einfuehrung');
+              const isSatEinfSlot = cNameL.includes('satsang') && (cNameL.includes('einführung') || cNameL.includes('einfuehrung'));
+              const isHausSlot = cNameL.includes('hausführung') || cNameL.includes('hausfuehrung');
+              const isEntspSlot = cStyleL.includes('entspannung') || cNameL.includes('entspannung') || cNameL.includes('klangreise') || cNameL.includes('peziebälle') || cNameL.includes('spaziergang');
+              const isPranSlot = cNameL.includes('pranayama') || cStyleL.includes('pranayama');
+              const isSonstSlot = cStyleL.includes('sonstiges') || cStyleL.includes('buffet') || cStyleL.includes('schulung') || cNameL.includes('rezeption') || cNameL.includes('infopoint') || cNameL.includes('yoga-shop') || cNameL.includes('mantra-singen');
+              const isActualYogaSlot = !isOnnSlot && !isMedSlot && !isSatSlot && !isSatEinfSlot && !isHausSlot && !isEntspSlot && !isPranSlot && !isSonstSlot;
               list.push({
                 id: targetId,
                 name: formattedName,
                 email: '',
                 phone: '',
                 avatarColor: 'from-amber-400 to-orange-500',
-                specialties: ['Hatha', 'Meditation'],
-                isYogaTeacher: true,
+                specialties: isActualYogaSlot ? ['Hatha', 'Meditation'] : ['Meditation'],
+                isYogaTeacher: isActualYogaSlot,
                 availabilityMode: 'always',
                 roleType: targetId.includes('karma') ? 'karma_yogi' : 'guest_teacher',
                 rules: {
                   preferredRooms: [],
                   preferredDays: [],
-                  canLeadMeditation: true,
-                  canLeadSatsang: false,
-                  canLeadPranayama: false,
-                  canLeadOnn: true,
+                  canLeadMeditation: isMedSlot,
+                  canLeadSatsang: isSatSlot,
+                  canLeadPranayama: isPranSlot,
+                  canLeadOnn: isOnnSlot || isActualYogaSlot,
+                  canLeadSatsangEinfuehrung: isSatEinfSlot,
+                  canLeadHausfuehrung: isHausSlot,
                   availability: [
                     { day: 1, start: '06:30', end: '22:00' },
                     { day: 2, start: '06:30', end: '22:00' },
@@ -18060,7 +20225,8 @@ function normalizeTeachersList(rawTeachers: Teacher[], plansForAutoHeal?: WeekPl
         t.rules.maxYogaClassesPerWeek = 2;
         t.rules.noTwoYogaSameDay = true;
         t.rules.noConsecutiveYogaDays = true;
-        t.rules.canLeadMeditation = false;
+        t.rules.canLeadMeditation = true;
+        t.rules.maxMeditationPerWeek = 1;
         t.rules.canLeadPranayama = true;
         t.rules.canLeadOnn = true;
         t.rules.canLeadSatsang = false;
@@ -18087,6 +20253,9 @@ function normalizeTeachersList(rawTeachers: Teacher[], plansForAutoHeal?: WeekPl
         t.specialties = correctYogaTeacher ? (t.specialties.length > 0 ? t.specialties : ['Hatha', 'Vinyasa', 'Yin', 'Meditation', 'Power Yoga', 'Kundalini']) : ['Meditation'];
       }
       t.availabilityMode = 'always';
+      // Sevakas are permanent team members – clear any stale guest stay dates (e.g. Suryani)
+      delete t.stayStartDate;
+      delete t.stayEndDate;
 
       if (t.id === 'teacher-gen-satyam') {
         t.isYogaTeacher = false;
@@ -18099,7 +20268,7 @@ function normalizeTeachersList(rawTeachers: Teacher[], plansForAutoHeal?: WeekPl
       t.rules.canLeadSatsang = !wochenplanRules.satsang.forbidden.some((n: string) => nameLower.includes(n));
     } else {
       if (t.isYogaTeacher === undefined) {
-        t.isYogaTeacher = true;
+        t.isYogaTeacher = !t.id.startsWith('teacher-custom-');
       }
       if (t.availabilityMode === undefined) {
         t.availabilityMode = 'always';
@@ -19085,7 +21254,7 @@ export function reconcilePlansWithDefaults(plans: WeekPlan[]): { plans: WeekPlan
   return { plans: list, hasChanges: beforeJson !== afterJson };
 }
 
-const CURRENT_DB_VERSION = 175;
+const CURRENT_DB_VERSION = 176;
 
 // Database Actions
 export const db = {
@@ -19108,13 +21277,28 @@ export const db = {
     }
 
     let guardedPromise: Promise<boolean> | null = null;
+    let syncTimeoutId: ReturnType<typeof setTimeout> | null = null;
+    let syncSettled = false;
+    const clearSyncTimeout = () => {
+      if (syncTimeoutId !== null) {
+        clearTimeout(syncTimeoutId);
+        syncTimeoutId = null;
+      }
+    };
     const activePromise = (async (): Promise<boolean> => {
       try {
         // Flush pending debounce timers for non-plan keys; for rapla_week_plans, let the read-merge-write below handle it
         for (const [key, timer] of Object.entries(syncDebounceTimers)) {
           clearTimeout(timer);
           delete syncDebounceTimers[key];
-          if (key !== 'rapla_week_plans' && inMemoryStore[key] !== undefined && !isReadOnlyUserRole()) {
+          if (
+            key !== 'rapla_week_plans' &&
+            inMemoryStore[key] !== undefined &&
+            (!isReadOnlyUserRole() ||
+              key === CAR_RESERVATIONS_KEY ||
+              key === EBIKE_RESERVATIONS_KEY ||
+              key === ROOM_RESERVATIONS_KEY)
+          ) {
             await upsertKeyToCloud(key, JSON.stringify(inMemoryStore[key]));
           }
         }
@@ -19278,9 +21462,40 @@ export const db = {
                 } else {
                   clearKeyPendingSync('rapla_seminars');
                 }
+              } else if (row.key === CAR_RESERVATIONS_KEY || row.key === EBIKE_RESERVATIONS_KEY) {
+                const localList = getStored<CarReservation[]>(row.key, []);
+                const merged = mergeCarReservationLists(JSON.parse(row.value), localList);
+                const mergedStr = JSON.stringify(merged);
+                if (safeStorageGet(row.key) !== mergedStr || prevMemStr !== mergedStr) {
+                  changed = true;
+                  safeStorageSet(row.key, mergedStr);
+                }
+                inMemoryStore[row.key] = merged;
+                if (mergedStr !== JSON.stringify(mergeCarReservationLists(JSON.parse(row.value), []))) {
+                  await upsertKeyToCloud(row.key, mergedStr);
+                } else {
+                  clearKeyPendingSync(row.key);
+                }
+              } else if (row.key === ROOM_RESERVATIONS_KEY) {
+                const remoteParsed = JSON.parse(row.value);
+                const localList = getStored<RoomReservation[]>(ROOM_RESERVATIONS_KEY, []);
+                const merged = mergeRoomReservationLists(remoteParsed, localList, true);
+                const mergedStr = JSON.stringify(merged);
+                if (safeStorageGet(ROOM_RESERVATIONS_KEY) !== mergedStr || prevMemStr !== mergedStr) {
+                  changed = true;
+                  safeStorageSet(ROOM_RESERVATIONS_KEY, mergedStr);
+                }
+                inMemoryStore[ROOM_RESERVATIONS_KEY] = merged;
+                const remoteNormalizedStr = JSON.stringify(mergeRoomReservationLists(remoteParsed, [], true));
+                if (mergedStr !== remoteNormalizedStr || pendingKeys.has(ROOM_RESERVATIONS_KEY)) {
+                  await upsertKeyToCloud(ROOM_RESERVATIONS_KEY, mergedStr);
+                } else {
+                  clearKeyPendingSync(ROOM_RESERVATIONS_KEY);
+                }
               } else {
                 const existingRaw = safeStorageGet(row.key);
-                if (pendingKeys.has(row.key) && existingRaw !== null && !readOnly) {
+                const allowTeamKeyPush = row.key === 'rapla_room_reservations';
+                if (pendingKeys.has(row.key) && existingRaw !== null && (!readOnly || allowTeamKeyPush)) {
                   const localVal = existingRaw;
                   if (localVal !== row.value) {
                     await upsertKeyToCloud(row.key, localVal);
@@ -19308,6 +21523,20 @@ export const db = {
             }
           }
 
+          if (!data.some(r => r.key === CAR_RESERVATIONS_KEY)) {
+            const localCars = getStored<CarReservation[]>(CAR_RESERVATIONS_KEY, []);
+            if (Array.isArray(localCars) && localCars.length > 0) {
+              await upsertKeyToCloud(CAR_RESERVATIONS_KEY, JSON.stringify(localCars));
+            }
+          }
+
+          if (!data.some(r => r.key === EBIKE_RESERVATIONS_KEY)) {
+            const localEBikes = getStored<EBikeReservation[]>(EBIKE_RESERVATIONS_KEY, []);
+            if (Array.isArray(localEBikes) && localEBikes.length > 0) {
+              await upsertKeyToCloud(EBIKE_RESERVATIONS_KEY, JSON.stringify(localEBikes));
+            }
+          }
+
           cloudInitialized = true;
           lastCloudSyncOk = true;
           lastCloudSyncAt = Date.now();
@@ -19326,6 +21555,9 @@ export const db = {
           emitSyncStatusEvent();
           return false;
         }
+
+        // Setup live Server-Sent Events (SSE) push stream from same-origin Node server (Mittwald & local)
+        connectServerEvents();
 
         // Setup Realtime sync so updates across all connected team/admin devices reflect immediately
         if (supabase && typeof window !== 'undefined' && !(window as any).__rapla_realtime_channel) {
@@ -19363,6 +21595,18 @@ export const db = {
                         if (current === reconciledStr && prevMemStr === reconciledStr) return;
                         safeStorageSet(key, reconciledStr);
                         inMemoryStore[key] = reconciled;
+                      } else if (key === CAR_RESERVATIONS_KEY || key === EBIKE_RESERVATIONS_KEY) {
+                        const merged = mergeCarReservationLists(JSON.parse(val), inMemoryStore[key] || (current ? JSON.parse(current) : []));
+                        const mergedStr = JSON.stringify(merged);
+                        if (current === mergedStr && prevMemStr === mergedStr) return;
+                        safeStorageSet(key, mergedStr);
+                        inMemoryStore[key] = merged;
+                      } else if (key === ROOM_RESERVATIONS_KEY) {
+                        const merged = mergeRoomReservationLists(JSON.parse(val), inMemoryStore[key] || (current ? JSON.parse(current) : []), true);
+                        const mergedStr = JSON.stringify(merged);
+                        if (current === mergedStr && prevMemStr === mergedStr) return;
+                        safeStorageSet(key, mergedStr);
+                        inMemoryStore[key] = merged;
                       } else {
                         safeStorageSet(key, val);
                         inMemoryStore[key] = JSON.parse(val);
@@ -19405,27 +21649,31 @@ export const db = {
         emitSyncStatusEvent();
         return false;
       } finally {
+        syncSettled = true;
+        clearSyncTimeout();
         if (cloudSyncPromise === guardedPromise) {
           cloudSyncPromise = null;
         }
       }
     })();
 
-    guardedPromise = Promise.race([
-      activePromise,
-      new Promise<boolean>((resolve) =>
-        setTimeout(() => {
-          if (cloudSyncPromise === guardedPromise) {
-            cloudSyncPromise = null;
-          }
-          cloudInitialized = true;
-          lastCloudSyncOk = false;
-          lastCloudSyncError = 'Zeitüberschreitung bei der Cloud-Synchronisation im aktuellen WLAN.';
-          emitSyncStatusEvent();
+    const timeoutPromise = new Promise<boolean>((resolve) => {
+      syncTimeoutId = setTimeout(() => {
+        syncTimeoutId = null;
+        if (syncSettled || cloudSyncPromise !== guardedPromise) {
           resolve(false);
-        }, 18000)
-      )
-    ]);
+          return;
+        }
+        cloudSyncPromise = null;
+        cloudInitialized = true;
+        lastCloudSyncOk = false;
+        lastCloudSyncError = 'Zeitüberschreitung bei der Synchronisation mit dem Server.';
+        emitSyncStatusEvent();
+        resolve(false);
+      }, 18000);
+    });
+
+    guardedPromise = Promise.race([activePromise, timeoutPromise]);
     cloudSyncPromise = guardedPromise;
 
     return await guardedPromise;
@@ -19651,11 +21899,20 @@ export const db = {
       applyLeaderToAllSlots?: boolean;
       isCancelled?: boolean;
       isHiddenFromTeam?: boolean;
+      enforceSeminarOverlap?: boolean;
+      upcomingSeminarId?: string;
     }
   ): Seminar | null => {
     const seminars: Seminar[] = JSON.parse(JSON.stringify(db.getSeminars()));
     const sem = seminars.find(s => s.id === seminarId);
     if (!sem) return null;
+
+    if (updates.upcomingSeminarId !== undefined) {
+      sem.upcomingSeminarId = updates.upcomingSeminarId;
+    }
+    if (updates.enforceSeminarOverlap !== undefined) {
+      sem.enforceSeminarOverlap = updates.enforceSeminarOverlap;
+    }
 
     if (updates.isCancelled !== undefined) {
       sem.isCancelled = updates.isCancelled;
@@ -19672,6 +21929,7 @@ export const db = {
     if (updates.leader !== undefined) {
       const newLeader = updates.leader.trim() || 'Offen';
       sem.leader = newLeader;
+      sem.enforceSeminarOverlap = true;
       if (sem.type === 'fewo' && sem.shortTitle.startsWith('FEWO ')) {
         sem.shortTitle = `FEWO ${getLeaderShortName(newLeader)}`;
       }
@@ -19684,25 +21942,60 @@ export const db = {
       }
     }
 
-    if (updates.roomId !== undefined && updates.roomId !== '') {
-      const newRoomName = getSeminarRoomDisplayName(updates.roomId, sem.roomName);
-      sem.roomId = updates.roomId;
-      sem.roomName = newRoomName;
-      if (Array.isArray(sem.notes)) {
-        sem.notes = sem.notes.map(n => replaceRoomMentionInText(n, newRoomName) || n);
-      }
-      if (updates.applyRoomToAllSlots !== false) {
-        for (const slot of sem.slots) {
-          if (isIndoorSeminarRoomSlot(slot)) {
-            slot.roomId = updates.roomId;
-            slot.roomName = newRoomName;
-            slot.description = replaceRoomMentionInText(slot.description, newRoomName);
+    if (updates.roomId !== undefined) {
+      if (updates.roomId !== '') {
+        const newRoomName = getSeminarRoomDisplayName(updates.roomId, sem.roomName);
+        sem.roomId = updates.roomId;
+        sem.roomName = newRoomName;
+        sem.enforceSeminarOverlap = true;
+        if (Array.isArray(sem.notes)) {
+          sem.notes = sem.notes.map(n => replaceRoomMentionInText(n, newRoomName) || n);
+        }
+        if (updates.applyRoomToAllSlots !== false) {
+          for (const slot of sem.slots) {
+            if (isIndoorSeminarRoomSlot(slot)) {
+              slot.roomId = updates.roomId;
+              slot.roomName = newRoomName;
+              slot.description = replaceRoomMentionInText(slot.description, newRoomName);
+            }
+          }
+        }
+      } else {
+        sem.roomId = '';
+        sem.roomName = 'Laut Tagesaushang';
+        if (updates.applyRoomToAllSlots !== false) {
+          for (const slot of sem.slots) {
+            if (isIndoorSeminarRoomSlot(slot)) {
+              slot.roomId = undefined;
+              slot.roomName = 'Laut Tagesaushang';
+            }
           }
         }
       }
     }
 
     db.saveSeminars(seminars, true);
+
+    // Keep linked "Kommende Seminare" override in sync if room or leader changed here
+    if (sem.upcomingSeminarId && (updates.roomId !== undefined || updates.leader !== undefined)) {
+      try {
+        const rawOverrides = getStored<Record<string, any>>('rapla_upcoming_seminar_overrides', {});
+        const nextOverrides = rawOverrides && typeof rawOverrides === 'object' && !Array.isArray(rawOverrides)
+          ? { ...rawOverrides }
+          : {};
+        const prev = nextOverrides[sem.upcomingSeminarId] || {};
+        nextOverrides[sem.upcomingSeminarId] = {
+          ...prev,
+          ...(updates.leader !== undefined ? { leader: sem.leader === 'Offen' ? '' : sem.leader } : {}),
+          ...(updates.roomId !== undefined ? { roomId: sem.roomId || '', roomName: sem.roomId ? sem.roomName : '' } : {})
+        };
+        setStored('rapla_upcoming_seminar_overrides', nextOverrides, true);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('upcoming-seminars-updated'));
+        }
+      } catch {}
+    }
+
     return sem;
   },
   toggleSeminarTeamVisibility: (
@@ -19723,6 +22016,73 @@ export const db = {
     sem.isHiddenFromTeam = nextHidden;
     db.saveSeminars(seminars, true);
     return sem;
+  },
+  addSeminarSlot: (
+    seminarId: string,
+    slotInput: {
+      dayIndex: number;
+      dayOfWeek: number;
+      dayName: string;
+      dateStr: string;
+      startTime: string;
+      endTime: string;
+      title: string;
+      roomId?: string | null;
+      roomName?: string;
+      teacher?: string;
+      locationHint?: string;
+      description?: string;
+      category?: SeminarSlot['category'];
+    }
+  ): { seminar: Seminar; slot: SeminarSlot } | null => {
+    const seminars: Seminar[] = JSON.parse(JSON.stringify(db.getSeminars()));
+    const sem = seminars.find(s => s.id === seminarId);
+    if (!sem) return null;
+
+    const hasRoom = Boolean(slotInput.roomId && slotInput.roomId !== 'none' && slotInput.roomId !== 'treffpunkt');
+    const resolvedRoomId = hasRoom ? slotInput.roomId! : undefined;
+    const resolvedRoomName = resolvedRoomId
+      ? (slotInput.roomName || getSeminarRoomDisplayName(resolvedRoomId))
+      : (slotInput.roomName || 'Treffpunkt Eingang');
+
+    const hourNum = parseInt((slotInput.startTime || '14:00').split(':')[0], 10);
+    const defaultCategory: SeminarSlot['category'] =
+      !Number.isNaN(hourNum) && hourNum >= 19
+        ? 'evening'
+        : (!Number.isNaN(hourNum) && hourNum >= 13 ? 'afternoon' : 'lecture');
+
+    const newSlot: SeminarSlot = {
+      id: `sem-custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      seminarId: sem.id,
+      dayIndex: slotInput.dayIndex,
+      dayOfWeek: slotInput.dayOfWeek,
+      dayName: slotInput.dayName,
+      dateStr: slotInput.dateStr,
+      timeLabel: `${slotInput.startTime} Uhr`,
+      startTime: slotInput.startTime,
+      endTime: slotInput.endTime,
+      title: slotInput.title.trim() || 'Seminar-Einheit',
+      description: slotInput.description?.trim() || undefined,
+      isOrange: true,
+      roomId: resolvedRoomId,
+      roomName: resolvedRoomName,
+      teacher: slotInput.teacher?.trim() || sem.leader,
+      locationHint: slotInput.locationHint?.trim() || undefined,
+      category: slotInput.category || defaultCategory
+    };
+
+    if (!Array.isArray(sem.slots)) {
+      sem.slots = [];
+    }
+    sem.slots.push(newSlot);
+    sem.slots.sort((a, b) => {
+      const dateCmp = (a.dateStr || '').localeCompare(b.dateStr || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.startTime || '').localeCompare(b.startTime || '');
+    });
+
+    db.saveSeminars(seminars, true);
+    return { seminar: sem, slot: newSlot };
   },
   updateSeminarSlot: (
     seminarId: string,
@@ -19865,10 +22225,10 @@ export const db = {
   getRoomReservations: (weekCode?: string): RoomReservation[] => {
     const currentSeminars = db.getSeminars();
     const expectedSemRes = getAllSeminarRoomReservations(currentSeminars);
-    let rawList = getStored<RoomReservation[]>('rapla_room_reservations', expectedSemRes);
+    let rawList = getStored<RoomReservation[]>(ROOM_RESERVATIONS_KEY, expectedSemRes);
     if (!Array.isArray(rawList)) rawList = [];
 
-    const manualRes = rawList.filter(r => !r.id.startsWith('res-seminar-'));
+    const manualRes = rawList.filter(r => r && !r.deleted && !r.id.startsWith('res-seminar-'));
     const list = [...manualRes, ...expectedSemRes];
 
     if (!weekCode) return list;
@@ -19881,7 +22241,7 @@ export const db = {
       return r.weekCode === weekCode;
     });
   },
-  saveRoomReservation: (reservation: RoomReservation): void => {
+  saveRoomReservation: async (reservation: RoomReservation): Promise<boolean> => {
     if (reservation.id.startsWith('res-seminar-')) {
       const parsed = parseSeminarReservationId(reservation.id, db.getSeminars());
       if (parsed) {
@@ -19900,23 +22260,32 @@ export const db = {
           dayOfWeek: reservation.dayOfWeek,
           dayName: dayNames[reservation.dayOfWeek] || parsed.slot.dayName
         });
-        return;
+        return true;
       }
     }
 
-    const list = db.getRoomReservations();
-    const idx = list.findIndex(r => r.id === reservation.id);
-    if (idx !== -1) {
-      list[idx] = reservation;
-    } else {
-      list.push(reservation);
-    }
-    setStored('rapla_room_reservations', list, true);
+    const stored = getStored<RoomReservation[]>(ROOM_RESERVATIONS_KEY, []);
+    const existing = Array.isArray(stored) ? stored.find(r => r && r.id === reservation.id) : undefined;
+    const prevMs = existing?.updatedAt
+      ? new Date(existing.updatedAt).getTime()
+      : existing?.createdAt
+        ? new Date(existing.createdAt).getTime()
+        : 0;
+    const nowIso = new Date(Math.max(Date.now(), (Number.isFinite(prevMs) ? prevMs : 0) + 1000)).toISOString();
+    const normalized: RoomReservation = {
+      ...reservation,
+      deleted: false,
+      createdAt: reservation.createdAt || existing?.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+    const merged = mergeRoomReservationLists(stored, [normalized], true);
+    const ok = await setStored(ROOM_RESERVATIONS_KEY, merged, true);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: 'reservation-update' } }));
     }
+    return ok;
   },
-  deleteRoomReservation: (id: string): void => {
+  deleteRoomReservation: async (id: string): Promise<boolean> => {
     if (id.startsWith('res-seminar-')) {
       const parsed = parseSeminarReservationId(id, db.getSeminars());
       if (parsed) {
@@ -19925,16 +22294,195 @@ export const db = {
           roomName: undefined,
           isOrange: false
         });
-        return;
+        return true;
       }
     }
 
-    const list = db.getRoomReservations();
-    const filtered = list.filter(r => r.id !== id);
-    setStored('rapla_room_reservations', filtered, true);
+    const stored = getStored<RoomReservation[]>(ROOM_RESERVATIONS_KEY, []);
+    const existing = Array.isArray(stored) ? stored.find(r => r && r.id === id) : undefined;
+    if (!existing) return true;
+    const prevMs = existing.updatedAt
+      ? new Date(existing.updatedAt).getTime()
+      : existing.createdAt
+        ? new Date(existing.createdAt).getTime()
+        : 0;
+    const nowIso = new Date(Math.max(Date.now(), (Number.isFinite(prevMs) ? prevMs : 0) + 1000)).toISOString();
+    const tombstone: RoomReservation = { ...existing, deleted: true, updatedAt: nowIso };
+    const merged = mergeRoomReservationLists(stored, [tombstone], true);
+    const ok = await setStored(ROOM_RESERVATIONS_KEY, merged, true);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: 'reservation-delete' } }));
     }
+    return ok;
+  },
+  refreshRoomReservations: async (): Promise<boolean> => {
+    if (typeof window === 'undefined') return false;
+    connectServerEvents();
+    return await db.checkCloudUpdates([ROOM_RESERVATIONS_KEY, 'rapla_seminars', 'rapla_week_plans']);
+  },
+
+  // Autoorga: Ashram-Auto Reservierungen (rapla_car_reservations)
+  getCarReservations: (): CarReservation[] => {
+    const raw = getStored<CarReservation[]>('rapla_car_reservations', []);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(r => r && !r.deleted).sort((a, b) => {
+      const dateCmp = (a.date || '').localeCompare(b.date || '');
+      if (dateCmp !== 0) return dateCmp;
+      const timeCmp = (a.startTime || '').localeCompare(b.startTime || '');
+      if (timeCmp !== 0) return timeCmp;
+      return (a.reservedBy || '').localeCompare(b.reservedBy || '');
+    });
+  },
+  saveCarReservations: async (reservations: CarReservation[], immediate = true): Promise<boolean> => {
+    // Merge with full stored list (incl. tombstones) so nothing from other devices gets lost
+    const stored = getStored<CarReservation[]>(CAR_RESERVATIONS_KEY, []);
+    const merged = mergeCarReservationLists(stored, reservations);
+    const ok = await setStored(CAR_RESERVATIONS_KEY, merged, immediate);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: 'car-reservations-save' } }));
+    }
+    return ok;
+  },
+  upsertCarReservation: async (reservation: CarReservation): Promise<boolean> => {
+    const stored = getStored<CarReservation[]>(CAR_RESERVATIONS_KEY, []);
+    const existing = Array.isArray(stored) ? stored.find(item => item.id === reservation.id) : undefined;
+    const prevMs = existing?.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+    const nowIso = new Date(Math.max(Date.now(), (Number.isFinite(prevMs) ? prevMs : 0) + 1000)).toISOString();
+    const list = db.getCarReservations();
+    const normalized: CarReservation = {
+      ...reservation,
+      deleted: false,
+      endDate: reservation.endDate && reservation.endDate >= reservation.date ? reservation.endDate : reservation.date,
+      createdAt: reservation.createdAt || existing?.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+    const idx = list.findIndex(item => item.id === normalized.id);
+    if (idx !== -1) {
+      list[idx] = normalized;
+    } else {
+      list.push(normalized);
+    }
+    return await db.saveCarReservations(list, true);
+  },
+  deleteCarReservation: async (id: string): Promise<boolean> => {
+    const stored = getStored<CarReservation[]>(CAR_RESERVATIONS_KEY, []);
+    const existing = Array.isArray(stored) ? stored.find(item => item.id === id) : undefined;
+    if (!existing) return true;
+    const prevMs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+    const nowIso = new Date(Math.max(Date.now(), (Number.isFinite(prevMs) ? prevMs : 0) + 1000)).toISOString();
+    const tombstone: CarReservation = { ...existing, deleted: true, updatedAt: nowIso };
+    return await db.saveCarReservations([tombstone], true);
+  },
+  refreshCarReservations: async (): Promise<boolean> => {
+    if (typeof window === 'undefined') return false;
+    connectServerEvents();
+    try {
+      const fetched = await fetchCloudStateViaProxy([CAR_RESERVATIONS_KEY]);
+      if (fetched) {
+        const remoteRow = fetched.rows.find((r) => r.key === CAR_RESERVATIONS_KEY);
+        if (remoteRow && typeof remoteRow.value === 'string') {
+          if (!inFlightUpserts.has(CAR_RESERVATIONS_KEY) && !syncDebounceTimers[CAR_RESERVATIONS_KEY]) {
+            return applyIncomingReservationPayload(
+              CAR_RESERVATIONS_KEY,
+              remoteRow.value,
+              fetched.hashes?.[CAR_RESERVATIONS_KEY],
+              'car-direct-refresh'
+            );
+          }
+          return false;
+        }
+        const localCars = getStored<CarReservation[]>(CAR_RESERVATIONS_KEY, []);
+        if (Array.isArray(localCars) && localCars.length > 0 && !inFlightUpserts.has(CAR_RESERVATIONS_KEY)) {
+          await upsertKeyToCloud(CAR_RESERVATIONS_KEY, JSON.stringify(localCars));
+        }
+        return false;
+      }
+    } catch (err) {
+      console.warn('[CloudSync] Direct car reservation refresh failed, falling back:', err);
+    }
+    return await db.checkCloudUpdates([CAR_RESERVATIONS_KEY]);
+  },
+
+  // E-Bike Orga: Ashram E-Bike Reservierungen (rapla_ebike_reservations)
+  getEBikeReservations: (): EBikeReservation[] => {
+    const raw = getStored<EBikeReservation[]>(EBIKE_RESERVATIONS_KEY, []);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(r => r && !r.deleted).sort((a, b) => {
+      const dateCmp = (a.date || '').localeCompare(b.date || '');
+      if (dateCmp !== 0) return dateCmp;
+      const timeCmp = (a.startTime || '').localeCompare(b.startTime || '');
+      if (timeCmp !== 0) return timeCmp;
+      return (a.reservedBy || '').localeCompare(b.reservedBy || '');
+    });
+  },
+  saveEBikeReservations: async (reservations: EBikeReservation[], immediate = true): Promise<boolean> => {
+    // Merge with full stored list (incl. tombstones) so nothing from other devices gets lost
+    const stored = getStored<EBikeReservation[]>(EBIKE_RESERVATIONS_KEY, []);
+    const merged = mergeEBikeReservationLists(stored, reservations);
+    const ok = await setStored(EBIKE_RESERVATIONS_KEY, merged, immediate);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('rapla-data-synced', { detail: { source: 'ebike-reservations-save' } }));
+    }
+    return ok;
+  },
+  upsertEBikeReservation: async (reservation: EBikeReservation): Promise<boolean> => {
+    const stored = getStored<EBikeReservation[]>(EBIKE_RESERVATIONS_KEY, []);
+    const existing = Array.isArray(stored) ? stored.find(item => item.id === reservation.id) : undefined;
+    const prevMs = existing?.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+    const nowIso = new Date(Math.max(Date.now(), (Number.isFinite(prevMs) ? prevMs : 0) + 1000)).toISOString();
+    const list = db.getEBikeReservations();
+    const normalized: EBikeReservation = {
+      ...reservation,
+      deleted: false,
+      endDate: reservation.endDate && reservation.endDate >= reservation.date ? reservation.endDate : reservation.date,
+      createdAt: reservation.createdAt || existing?.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+    const idx = list.findIndex(item => item.id === normalized.id);
+    if (idx !== -1) {
+      list[idx] = normalized;
+    } else {
+      list.push(normalized);
+    }
+    return await db.saveEBikeReservations(list, true);
+  },
+  deleteEBikeReservation: async (id: string): Promise<boolean> => {
+    const stored = getStored<EBikeReservation[]>(EBIKE_RESERVATIONS_KEY, []);
+    const existing = Array.isArray(stored) ? stored.find(item => item.id === id) : undefined;
+    if (!existing) return true;
+    const prevMs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+    const nowIso = new Date(Math.max(Date.now(), (Number.isFinite(prevMs) ? prevMs : 0) + 1000)).toISOString();
+    const tombstone: EBikeReservation = { ...existing, deleted: true, updatedAt: nowIso };
+    return await db.saveEBikeReservations([tombstone], true);
+  },
+  refreshEBikeReservations: async (): Promise<boolean> => {
+    if (typeof window === 'undefined') return false;
+    connectServerEvents();
+    try {
+      const fetched = await fetchCloudStateViaProxy([EBIKE_RESERVATIONS_KEY]);
+      if (fetched) {
+        const remoteRow = fetched.rows.find((r) => r.key === EBIKE_RESERVATIONS_KEY);
+        if (remoteRow && typeof remoteRow.value === 'string') {
+          if (!inFlightUpserts.has(EBIKE_RESERVATIONS_KEY) && !syncDebounceTimers[EBIKE_RESERVATIONS_KEY]) {
+            return applyIncomingReservationPayload(
+              EBIKE_RESERVATIONS_KEY,
+              remoteRow.value,
+              fetched.hashes?.[EBIKE_RESERVATIONS_KEY],
+              'ebike-direct-refresh'
+            );
+          }
+          return false;
+        }
+        const localEBikes = getStored<EBikeReservation[]>(EBIKE_RESERVATIONS_KEY, []);
+        if (Array.isArray(localEBikes) && localEBikes.length > 0 && !inFlightUpserts.has(EBIKE_RESERVATIONS_KEY)) {
+          await upsertKeyToCloud(EBIKE_RESERVATIONS_KEY, JSON.stringify(localEBikes));
+        }
+        return false;
+      }
+    } catch (err) {
+      console.warn('[CloudSync] Direct E-Bike reservation refresh failed, falling back:', err);
+    }
+    return await db.checkCloudUpdates([EBIKE_RESERVATIONS_KEY]);
   },
   
   // Week Plan Methods (Read-safe: never triggers cloud upserts or event loops)
@@ -20277,7 +22825,7 @@ export const db = {
       const currentAbsences = db.getSevafrei();
       if (!currentAbsences || currentAbsences.length <= 1) {
         try {
-          const absencesRes = await fetchWithTimeout(`/api/sevafrei?t=${timestamp}`);
+          const absencesRes = await fetchWithTimeout(appPath(`/api/sevafrei?t=${timestamp}`));
           if (absencesRes.ok) {
             const serverAbsences = await absencesRes.json();
             if (serverAbsences && serverAbsences.length > 0) {
@@ -20331,20 +22879,59 @@ export const db = {
     }
   },
 
-  checkCloudUpdates: async (): Promise<boolean> => {
+  checkCloudUpdates: async (onlyKeys?: string[]): Promise<boolean> => {
     if (typeof window === 'undefined') return false;
     try {
+      const targetKeys = Array.isArray(onlyKeys) && onlyKeys.length > 0 ? onlyKeys : undefined;
       let rowsToApply: Array<{ key: string; value: string }> | null = null;
       let latestHashes: Record<string, string> | undefined;
       let syncSource: 'proxy' | 'supabase' = 'proxy';
+      const pendingKeys = getPendingSyncKeys();
 
-      // 1. Ultra-lightweight hash check (~400 bytes) via same-origin anti-cache proxy
-      const metaHashes = await fetchCloudMetaViaProxy();
+      // 1. Ultra-lightweight hash check (~120–400 bytes) via same-origin anti-cache proxy
+      const metaHashes = await fetchCloudMetaViaProxy(targetKeys);
       if (metaHashes) {
         const changedKeys = Object.keys(metaHashes).filter(
-          (k) => lastSyncedHashes[k] !== metaHashes[k] || inMemoryStore[k] === undefined
+          (k) =>
+            lastSyncedHashes[k] !== metaHashes[k] ||
+            inMemoryStore[k] === undefined ||
+            ((k === CAR_RESERVATIONS_KEY || k === EBIKE_RESERVATIONS_KEY || k === ROOM_RESERVATIONS_KEY) && pendingKeys.has(k))
         );
         if (changedKeys.length === 0) {
+          // If local car, e-bike or room reservations are pending sync and not yet on the server, push them now
+          if (
+            pendingKeys.has(CAR_RESERVATIONS_KEY) &&
+            !metaHashes[CAR_RESERVATIONS_KEY] &&
+            (!targetKeys || targetKeys.includes(CAR_RESERVATIONS_KEY)) &&
+            !inFlightUpserts.has(CAR_RESERVATIONS_KEY)
+          ) {
+            const localCars = getStored<CarReservation[]>(CAR_RESERVATIONS_KEY, []);
+            if (Array.isArray(localCars) && localCars.length > 0) {
+              await upsertKeyToCloud(CAR_RESERVATIONS_KEY, JSON.stringify(localCars));
+            }
+          }
+          if (
+            pendingKeys.has(EBIKE_RESERVATIONS_KEY) &&
+            !metaHashes[EBIKE_RESERVATIONS_KEY] &&
+            (!targetKeys || targetKeys.includes(EBIKE_RESERVATIONS_KEY)) &&
+            !inFlightUpserts.has(EBIKE_RESERVATIONS_KEY)
+          ) {
+            const localEBikes = getStored<EBikeReservation[]>(EBIKE_RESERVATIONS_KEY, []);
+            if (Array.isArray(localEBikes) && localEBikes.length > 0) {
+              await upsertKeyToCloud(EBIKE_RESERVATIONS_KEY, JSON.stringify(localEBikes));
+            }
+          }
+          if (
+            pendingKeys.has(ROOM_RESERVATIONS_KEY) &&
+            !metaHashes[ROOM_RESERVATIONS_KEY] &&
+            (!targetKeys || targetKeys.includes(ROOM_RESERVATIONS_KEY)) &&
+            !inFlightUpserts.has(ROOM_RESERVATIONS_KEY)
+          ) {
+            const localRooms = getStored<RoomReservation[]>(ROOM_RESERVATIONS_KEY, []);
+            if (Array.isArray(localRooms) && localRooms.length > 0) {
+              await upsertKeyToCloud(ROOM_RESERVATIONS_KEY, JSON.stringify(localRooms));
+            }
+          }
           lastCloudSyncOk = true;
           lastCloudSyncAt = Date.now();
           lastCloudSyncError = null;
@@ -20362,7 +22949,7 @@ export const db = {
 
       // 2. Fallback: full authoritative fetch (proxy or direct Supabase)
       if (!rowsToApply) {
-        const fetched = await fetchCloudRowsAuthoritative();
+        const fetched = await fetchCloudRowsAuthoritative(targetKeys);
         if (!fetched || fetched.rows.length === 0) {
           lastCloudSyncOk = false;
           lastCloudSyncError = 'Keine Verbindung zum Cloud-Server im aktuellen WLAN.';
@@ -20375,13 +22962,20 @@ export const db = {
       }
 
       const readOnly = isReadOnlyUserRole();
-      const pendingKeys = getPendingSyncKeys();
       let changed = false;
 
       for (const row of rowsToApply) {
         if (!row?.key || typeof row.value !== 'string') continue;
         if (inFlightUpserts.has(row.key) || syncDebounceTimers[row.key]) continue;
-        if (!readOnly && pendingKeys.has(row.key)) continue;
+        if (
+          row.key !== CAR_RESERVATIONS_KEY &&
+          row.key !== EBIKE_RESERVATIONS_KEY &&
+          row.key !== ROOM_RESERVATIONS_KEY &&
+          !readOnly &&
+          pendingKeys.has(row.key)
+        ) {
+          continue;
+        }
 
         const currentStr = safeStorageGet(row.key);
         const prevMemStr = inMemoryStore[row.key] !== undefined ? JSON.stringify(inMemoryStore[row.key]) : null;
@@ -20403,6 +22997,38 @@ export const db = {
             changed = true;
             safeStorageSet(row.key, recStr);
             inMemoryStore[row.key] = reconciled;
+          }
+        } else if (row.key === CAR_RESERVATIONS_KEY || row.key === EBIKE_RESERVATIONS_KEY) {
+          const remoteParsed = JSON.parse(row.value);
+          const localList = getStored<CarReservation[]>(row.key, []);
+          const merged = mergeCarReservationLists(remoteParsed, localList);
+          const mergedStr = JSON.stringify(merged);
+          if (currentStr !== mergedStr || prevMemStr !== mergedStr) {
+            changed = true;
+            safeStorageSet(row.key, mergedStr);
+          }
+          inMemoryStore[row.key] = merged;
+          const remoteNormalizedStr = JSON.stringify(mergeCarReservationLists(remoteParsed, []));
+          if ((mergedStr !== remoteNormalizedStr || pendingKeys.has(row.key)) && !inFlightUpserts.has(row.key)) {
+            upsertKeyToCloud(row.key, mergedStr);
+          } else if (mergedStr === remoteNormalizedStr) {
+            clearKeyPendingSync(row.key);
+          }
+        } else if (row.key === ROOM_RESERVATIONS_KEY) {
+          const remoteParsed = JSON.parse(row.value);
+          const localList = getStored<RoomReservation[]>(ROOM_RESERVATIONS_KEY, []);
+          const merged = mergeRoomReservationLists(remoteParsed, localList, true);
+          const mergedStr = JSON.stringify(merged);
+          if (currentStr !== mergedStr || prevMemStr !== mergedStr) {
+            changed = true;
+            safeStorageSet(row.key, mergedStr);
+          }
+          inMemoryStore[row.key] = merged;
+          const remoteNormalizedStr = JSON.stringify(mergeRoomReservationLists(remoteParsed, [], true));
+          if ((mergedStr !== remoteNormalizedStr || pendingKeys.has(row.key)) && !inFlightUpserts.has(row.key)) {
+            upsertKeyToCloud(row.key, mergedStr);
+          } else if (mergedStr === remoteNormalizedStr) {
+            clearKeyPendingSync(row.key);
           }
         } else {
           if (currentStr !== row.value || prevMemStr !== row.value) {
@@ -20438,7 +23064,9 @@ export const db = {
   },
 
   isRealtimeActive: (): boolean => {
-    return !!(typeof window !== 'undefined' && (window as any).__rapla_realtime_connected);
+    if (typeof window === 'undefined') return false;
+    const sseAlive = !!(window as any).__rapla_sse_connected && lastSseActivityAt > 0 && Date.now() - lastSseActivityAt < 35000;
+    return !!(window as any).__rapla_realtime_connected || sseAlive;
   },
 
   getOrCreateUpcomingWeekPlans: (): WeekPlan[] => {

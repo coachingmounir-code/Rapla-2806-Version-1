@@ -10,8 +10,13 @@ const getEnv = (key: string) => {
   return '';
 };
 
-const supabaseUrl = getEnv('VITE_SUPABASE_URL') || 'https://aogwygeeapwsjgvppnpz.supabase.co';
-const supabaseKey = getEnv('VITE_SUPABASE_ANON_KEY') || 'sb_publishable_zy3vmo9BttNohbAjzHprSQ_v2oRliyR';
+const disableDirectSupabase = getEnv('VITE_DISABLE_DIRECT_SUPABASE') === '1';
+const supabaseUrl = disableDirectSupabase
+  ? ''
+  : getEnv('VITE_SUPABASE_URL') || 'https://aogwygeeapwsjgvppnpz.supabase.co';
+const supabaseKey = disableDirectSupabase
+  ? ''
+  : getEnv('VITE_SUPABASE_ANON_KEY') || 'sb_publishable_zy3vmo9BttNohbAjzHprSQ_v2oRliyR';
 
 const SUPABASE_FETCH_TIMEOUT_MS = 10000;
 

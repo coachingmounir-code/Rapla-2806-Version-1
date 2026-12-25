@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env } from '$env/dynamic/private';
 import { createHash } from 'crypto';
+import { publishCloudStateEvent } from '$lib/server/cloudStateEvents';
 
 function getBackendConfig() {
 	const mittwaldRestUrl = (env.RAPLA_POSTGREST_URL || process.env.RAPLA_POSTGREST_URL || '').trim();
@@ -195,11 +196,18 @@ export const POST: RequestHandler = async ({ request }) => {
 			);
 		}
 
+		const serverTime = new Date().toISOString();
+		const hash = hashValue(value);
+		// Include value directly in SSE event for compact reservation/state keys (<= 64 KB)
+		// so all connected devices update instantaneously with zero extra HTTP round-trips.
+		const inlineValue = value.length <= 65536 ? value : undefined;
+		publishCloudStateEvent({ key, hash, serverTime, value: inlineValue });
+
 		return json(
 			{
 				ok: true,
-				serverTime: new Date().toISOString(),
-				hash: hashValue(value)
+				serverTime,
+				hash
 			},
 			{ headers: NO_CACHE_HEADERS }
 		);

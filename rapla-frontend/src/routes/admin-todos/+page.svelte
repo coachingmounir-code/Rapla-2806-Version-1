@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { getStoredUserRole } from '$lib/authRole';
+  import { appPath } from '$lib/paths';
 
   let isAuthorized = $state(false);
   let frameEl = $state<HTMLIFrameElement | null>(null);
@@ -28,7 +29,7 @@
   onMount(() => {
     const role = getStoredUserRole();
     if (role !== 'admin') {
-      goto('/');
+      goto(appPath('/'));
       return;
     }
     if (window.location.hash === '#tagesseva' || window.location.hash === '#ki-projekte') {
@@ -45,7 +46,7 @@
       if (event.data?.type === 'shiva-hash' && typeof event.data.hash === 'string') {
         const target = event.data.hash;
         if (window.location.hash !== target) {
-          history.replaceState(history.state, '', `/admin-todos${target}`);
+          history.replaceState(history.state, '', appPath(`/admin-todos${target}`));
         }
       }
     };
@@ -68,7 +69,7 @@
   <div class="digital-shiva-container">
     <iframe
       bind:this={frameEl}
-      src="/seva/index.html{initialHash}"
+      src={appPath(`/seva/index.html${initialHash}`)}
       title="Digital Shiva · KI-Projekte & Tagesseva"
       allow="microphone"
       class="digital-shiva-frame"

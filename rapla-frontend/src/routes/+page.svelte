@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { todoManager } from '$lib/todoStore.svelte';
-  import { db } from '$lib/db';
+  import { SEMINAR_ROOMS } from '$lib/seminarData';
+  import { appPath } from '$lib/paths';
   import {
     ALL_NORDSEE_SEMINARS,
     NORDSEE_SEMINAR_LIST_2026_2027,
@@ -15,162 +16,6 @@
     updateUpcomingSeminarItem,
     type UpcomingSeminarItem
   } from '$lib/upcomingSeminarsData';
-
-  interface OpenDayProgramItem {
-    id: string;
-    time: string;
-    title: string;
-    instructor: string;
-    room?: string;
-    description?: string;
-  }
-
-  const defaultOpenDayProgram: OpenDayProgramItem[] = [
-    {
-      id: 'tdot-0a',
-      time: '07:00 - 07:30',
-      title: 'Geführte Meditation',
-      instructor: 'Offen',
-      room: 'Tripura',
-      description: 'Morgendliche geführte Meditation'
-    },
-    {
-      id: 'tdot-0b',
-      time: '07:00 - 08:00',
-      title: 'Satsang',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Morgendlicher Satsang mit Meditation, Mantrasingen und Arati'
-    },
-    {
-      id: 'tdot-1',
-      time: '09:15 - 10:15',
-      title: 'Gemeinsame Stunde für alle Gäste',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Gemeinsame Yogastunde am Morgen für alle Hausgäste'
-    },
-    {
-      id: 'tdot-2',
-      time: '10:30 - 11:00',
-      title: 'Begrüßung',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Herzliches Willkommen und Einführung in den Tag der offenen Tür'
-    },
-    {
-      id: 'tdot-3',
-      time: '11:00 - 12:00',
-      title: 'Vollwert-Buffet',
-      instructor: 'Keine Einteilung',
-      room: 'Speisesaal',
-      description: 'Reichhaltiges biologisches Vollwert-Buffet'
-    },
-    {
-      id: 'tdot-4',
-      time: '12:15 - 13:15',
-      title: 'Einführung in ganzheitliches Yoga mit Vorführung',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Einführung in das ganzheitliche Yoga mit praktischer Vorführung'
-    },
-    {
-      id: 'tdot-5',
-      time: '13:30 - 15:00',
-      title: 'Yogastunde – Anfänger',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Sanfte Hatha-Yogastunde für Einsteiger'
-    },
-    {
-      id: 'tdot-6',
-      time: '13:30 - 15:00',
-      title: 'Yogastunde – Mittelstufe',
-      instructor: 'Offen',
-      room: 'Tripura',
-      description: 'Klassische Yoga Vidya Mittelstufenstunde'
-    },
-    {
-      id: 'tdot-7',
-      time: '15:00 - 15:30',
-      title: 'Hausführung',
-      instructor: 'Offen',
-      room: 'Treffpunkt Rezeption',
-      description: 'Rundgang durch das Haus Yoga Vidya Nordsee'
-    },
-    {
-      id: 'tdot-8',
-      time: '15:00 - 15:45',
-      title: 'Lachyoga',
-      instructor: 'Offen',
-      room: 'Tripura',
-      description: '45 Minuten Lachyoga im Tripura-Raum'
-    },
-    {
-      id: 'tdot-9',
-      time: '15:45 - 16:15',
-      title: 'Einführung in die Meditation',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Einführung und praktische Anleitung zur Meditation'
-    },
-    {
-      id: 'tdot-10',
-      time: '16:30 - 18:00',
-      title: 'Klangyoga – Mittelstufe',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Yogastunde begleitet von heilsamen Klängen'
-    },
-    {
-      id: 'tdot-11',
-      time: '16:30 - 18:00',
-      title: 'Yogastunde – Anfänger',
-      instructor: 'Offen',
-      room: 'Tripura',
-      description: 'Hatha Yoga Grundstunde für Anfänger'
-    },
-    {
-      id: 'tdot-12',
-      time: '18:00 - 19:00',
-      title: 'Vollwert-Buffet',
-      instructor: 'Keine Einteilung',
-      room: 'Speisesaal',
-      description: 'Abendliches biologisches Vollwert-Buffet'
-    },
-    {
-      id: 'tdot-13',
-      time: '19:00 - 19:30',
-      title: 'Information Modelle Yoga-Ausbildung',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Vorstellung der verschiedenen Modelle der Yoga Vidya Yogalehrer-Ausbildung'
-    },
-    {
-      id: 'tdot-14',
-      time: '19:30 - 20:00',
-      title: 'Mantra-Singen',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Gemeinsames Mantra-Singen im Radhakrishna-Raum'
-    },
-    {
-      id: 'tdot-15',
-      time: '20:00 - 22:00',
-      title: 'Satsang – gemeinsames Meditieren, Mantrasingen, Lichtzeremonie',
-      instructor: 'Offen',
-      room: 'Radhakrishna',
-      description: 'Stille Meditation, freudiges Kirtan-Singen und traditionelles Arati'
-    },
-    {
-      id: 'tdot-16',
-      time: '10:00 - 18:00',
-      title: 'Durchgehend: Rezeption / Infopoint / Yoga-Shop (nicht während der Yogastunden)',
-      instructor: 'Offen (jeweils separat im Wochenplan einteilbar)',
-      room: 'Rezeption / Infopoint / Yoga-Shop',
-      description: 'Beratung, Information und Stöbern im Yoga-Shop über den gesamten Tag'
-    }
-  ];
 
   let nowTick = $state(Date.now());
   let todayIso = $derived(getLocalTodayIso(new Date(nowTick)));
@@ -219,6 +64,17 @@
   let editNichtZahlend = $state(0);
   let editMaxTN = $state(10);
   let editLeader = $state('');
+  let editRoomId = $state('');
+  let saveFeedbackMessage = $state<string | null>(null);
+  let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function showSaveFeedback(msg: string) {
+    saveFeedbackMessage = msg;
+    if (saveFeedbackTimer) clearTimeout(saveFeedbackTimer);
+    saveFeedbackTimer = setTimeout(() => {
+      saveFeedbackMessage = null;
+    }, 5000);
+  }
 
   function refreshUpcomingState() {
     deletedUpcomingIds = getDeletedUpcomingSeminarIds();
@@ -245,6 +101,7 @@
     editNichtZahlend = sem.extraStat ?? 0;
     editMaxTN = sem.maxTN;
     editLeader = sem.leader;
+    editRoomId = sem.roomId || '';
   }
 
   function saveEditSeminarCard(semId: string) {
@@ -252,10 +109,17 @@
       currentTN: Math.max(0, Number(editZahlend) || 0),
       extraStat: Math.max(0, Number(editNichtZahlend) || 0),
       maxTN: Math.max(0, Number(editMaxTN) || 0),
-      leader: editLeader.trim()
+      leader: editLeader.trim(),
+      roomId: editRoomId
     });
     editingSeminarId = null;
     refreshUpcomingState();
+    const roomLabel = SEMINAR_ROOMS.find((r) => r.id === editRoomId)?.name;
+    showSaveFeedback(
+      roomLabel
+        ? `✓ Gespeichert (Raum: ${roomLabel}) – Überschneidungen bei Raum & Seminarleitung werden bei der Wochenplanung automatisch beachtet.`
+        : `✓ Gespeichert – Änderungen bei Seminarleitung & Raum werden bei der Wochenplanung automatisch beachtet.`
+    );
   }
 
   let filteredSeminars = $derived.by(() => {
@@ -272,9 +136,10 @@
         const normalizedQuery = query.replace(/–/g, '-');
         const matchesTitle = s.title.toLowerCase().includes(query);
         const matchesLeader = s.leader.toLowerCase().includes(query);
+        const matchesRoom = s.roomName ? s.roomName.toLowerCase().includes(query) : false;
         const matchesDate = s.date.toLowerCase().includes(query) || s.date.replace(/–/g, '-').toLowerCase().includes(normalizedQuery);
         const matchesNote = s.note ? s.note.toLowerCase().includes(query) : false;
-        return matchesTitle || matchesLeader || matchesDate || matchesNote;
+        return matchesTitle || matchesLeader || matchesRoom || matchesDate || matchesNote;
       }
 
       return true;
@@ -315,56 +180,10 @@
       default: return '📋 Aufgabe';
     }
   }
-  let isOpenDayExpanded = $state(false);
-  let openDayProgram = $state<OpenDayProgramItem[]>(defaultOpenDayProgram);
-
-  let showAddProgramForm = $state(false);
-  let newProgTime = $state('');
-  let newProgTitle = $state('');
-  let newProgInstructor = $state('');
-  let newProgRoom = $state('');
-  let newProgDesc = $state('');
-
-  function syncOpenDayWithPlan() {
-    const plans = db.getWeekPlans();
-    const teachers = db.getTeachers();
-    const rooms = db.getRooms();
-    const w44 = plans.find(p => p.targetWeekCode === '2026-W44');
-    if (!w44) return;
-    const satCourses = w44.courses
-      .filter(c => c.dayOfWeek === 6)
-      .sort((a, b) => a.startTime.localeCompare(b.startTime));
-    if (satCourses.length === 0) return;
-
-    const getTeacherLabel = (c: any): string => {
-      if (c.style === 'Buffet' || c.name?.toLowerCase().includes('buffet')) return 'Keine Einteilung';
-      if (c.teacherName && c.teacherName.trim() && c.teacherName !== '! YL #' && c.teacherName !== 'Offen' && c.teacherName !== 'Unbesetzt') {
-        return c.teacherName.trim();
-      }
-      if (!c.teacherId || c.teacherId === 'teacher-gen-yl') return 'Offen';
-      const found = teachers.find(t => t.id === c.teacherId);
-      return found ? found.name : c.teacherId.replace('teacher-gen-', '').replace('teacher-custom-', '');
-    };
-
-    openDayProgram = satCourses.map(c => {
-      const roomObj = rooms.find(r => r.id === c.roomId);
-      return {
-        id: c.id,
-        time: `${c.startTime} - ${c.endTime}`,
-        title: c.name,
-        instructor: getTeacherLabel(c),
-        room: roomObj ? roomObj.name : c.roomId,
-        description: c.agreementNotes || undefined
-      };
-    });
-  }
-
   onMount(() => {
     if (typeof window !== 'undefined') {
-      syncOpenDayWithPlan();
       refreshUpcomingState();
       const handleSync = () => {
-        syncOpenDayWithPlan();
         refreshUpcomingState();
       };
       const refreshClock = () => { nowTick = Date.now(); };
@@ -384,222 +203,15 @@
       };
     }
   });
-
-  function saveProgram(items: OpenDayProgramItem[]) {
-    openDayProgram = items;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('open_day_program_2026', JSON.stringify(items));
-    }
-  }
-
-  function handleAddProgramItem() {
-    if (!newProgTitle.trim()) return;
-    const newItem: OpenDayProgramItem = {
-      id: Date.now().toString(),
-      time: newProgTime.trim() || 'Ganztägig',
-      title: newProgTitle.trim(),
-      instructor: newProgInstructor.trim() || 'Offen / Team',
-      room: newProgRoom.trim() || 'Haus Nordsee',
-      description: newProgDesc.trim() || undefined
-    };
-    saveProgram([...openDayProgram, newItem]);
-    newProgTime = '';
-    newProgTitle = '';
-    newProgInstructor = '';
-    newProgRoom = '';
-    newProgDesc = '';
-    showAddProgramForm = false;
-  }
-
-  function handleDeleteProgramItem(id: string) {
-    saveProgram(openDayProgram.filter(item => item.id !== id));
-  }
 </script>
 
-<!-- Hero Section with Event Highlight -->
-<div class="hero-card animate-fade-in" style="background-image: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.65)), url('/nordsee_yoga_beach.jpg');">
+<!-- Hero Section -->
+<div class="hero-card animate-fade-in" style={`background-image: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.65)), url('${appPath('/nordsee_yoga_beach.jpg')}');`}>
   <div class="hero-content">
     <div class="hero-top-flower">🪷</div>
     <h1>Kommende & offene Seminare</h1>
     <p class="hero-subtitle">Übersicht aller Seminare & Veranstaltungen im Haus Yoga Vidya Nordsee</p>
   </div>
-
-  <!-- Tag der offenen Tür Highlight-Hinweis (24.10.2026) -->
-  {#if !isOpenDayExpanded}
-    <!-- Zuklappter Modus: Einfach und kompakt -->
-    <div 
-      class="open-day-collapsed-pill"
-      onclick={() => isOpenDayExpanded = true}
-      role="button"
-      tabindex="0"
-      onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') isOpenDayExpanded = true; }}
-    >
-      <div class="collapsed-left">
-        <span class="badge-pulse-dot"></span>
-        <span class="collapsed-icon">🚪✨</span>
-        <span class="collapsed-title">Tag der offenen Tür, 24. Oktober</span>
-      </div>
-      <button 
-        type="button" 
-        class="btn-expand-pill" 
-        onclick={(e) => { e.stopPropagation(); isOpenDayExpanded = true; }}
-      >
-        <span>Programm anzeigen</span>
-        <span class="expand-arrow">▼</span>
-      </button>
-    </div>
-  {:else}
-    <!-- Aufgeklappter Modus: Detailliertes Programm & Bearbeitung -->
-    <div class="open-day-banner expanded animate-fade-in">
-      <div class="open-day-banner-top">
-        <div class="open-day-badge">
-          <span class="badge-pulse-dot"></span>
-          <span>🎉 Tag der offenen Tür — Programm</span>
-        </div>
-        <button 
-          type="button" 
-          class="btn-collapse" 
-          onclick={() => isOpenDayExpanded = false}
-          title="Zuklappen"
-        >
-          ▲ Zuklappen
-        </button>
-      </div>
-
-      <div class="open-day-header">
-        <span class="open-day-icon">🚪✨</span>
-        <div class="open-day-title-group">
-          <h2 class="open-day-title">Tag der offenen Tür</h2>
-          <div class="open-day-date">
-            <span class="date-icon">📅</span>
-            <strong>24. Oktober 2026</strong>
-            <span class="day-of-week">(Samstag)</span>
-            <span class="location-tag">📍 Haus Yoga Vidya Nordsee</span>
-          </div>
-        </div>
-      </div>
-
-      <p class="open-day-desc">
-        Herzliche Einladung! Entdecke unser vielfältiges Programm mit Schnupperstunden, Lachyoga mit Antje, Führungen, Vorträgen & Satsang.
-      </p>
-
-      <!-- Program Points Section -->
-      <div class="open-day-program-section">
-        <div class="program-section-header">
-          <span class="program-title-label">📋 Tagesprogramm ({openDayProgram.length} Punkte):</span>
-          <button 
-            type="button" 
-            class="btn-add-program-toggle" 
-            onclick={() => showAddProgramForm = !showAddProgramForm}
-          >
-            {showAddProgramForm ? '✕ Abbrechen' : '＋ Programmpunkt hinzufügen'}
-          </button>
-        </div>
-
-        {#if showAddProgramForm}
-          <div class="add-program-inline-form animate-fade-in">
-            <h4>Neuen Programmpunkt anlegen</h4>
-            <div class="form-row-grid">
-              <div class="form-subgroup">
-                <label for="prog-time">Uhrzeit</label>
-                <input id="prog-time" type="text" placeholder="z. B. 14:00 - 15:00" bind:value={newProgTime} />
-              </div>
-              <div class="form-subgroup">
-                <label for="prog-title">Titel / Angebot *</label>
-                <input id="prog-title" type="text" placeholder="z. B. Lachyoga-Stunde" bind:value={newProgTitle} />
-              </div>
-            </div>
-            <div class="form-row-grid">
-              <div class="form-subgroup">
-                <label for="prog-inst">Unterrichtende / Leitung</label>
-                <input id="prog-inst" type="text" placeholder="z. B. Antje" bind:value={newProgInstructor} />
-              </div>
-              <div class="form-subgroup">
-                <label for="prog-room">Raum / Ort</label>
-                <input id="prog-room" type="text" placeholder="z. B. Shanti Raum" bind:value={newProgRoom} />
-              </div>
-            </div>
-            <div class="form-subgroup">
-              <label for="prog-desc">Beschreibung (optional)</label>
-              <input id="prog-desc" type="text" placeholder="Kurze Beschreibung des Programmpunkts..." bind:value={newProgDesc} />
-            </div>
-            <button type="button" class="btn-save-program" onclick={handleAddProgramItem}>
-              ✓ Programmpunkt speichern
-            </button>
-          </div>
-        {/if}
-
-        <div class="program-items-list">
-          {#if openDayProgram.length === 0}
-            <div class="empty-program-msg">Noch keine Programmpunkte eingetragen. Klicke auf „+ Programmpunkt hinzufügen“.</div>
-          {:else}
-            {#each openDayProgram as item (item.id)}
-              <div 
-                class="program-item-card" 
-                class:highlight-item={item.instructor.toLowerCase().includes('antje') || item.title.toLowerCase().includes('lachyoga')}
-              >
-                <div class="prog-time-badge">
-                  <span class="prog-clock-icon">⏰</span>
-                  <strong>{item.time}</strong>
-                </div>
-                <div class="prog-details">
-                  <div class="prog-title-row">
-                    <span class="prog-name">{item.title}</span>
-                    {#if item.instructor.toLowerCase().includes('antje') || item.title.toLowerCase().includes('lachyoga')}
-                      <span class="lachyoga-badge">😄 Lachyoga Highlight mit Antje</span>
-                    {/if}
-                  </div>
-                  <div class="prog-meta-row">
-                    <span class="prog-leader">🧘 {item.instructor}</span>
-                    {#if item.room}
-                      <span class="prog-room">📍 {item.room}</span>
-                    {/if}
-                  </div>
-                  {#if item.description}
-                    <p class="prog-desc-text">{item.description}</p>
-                  {/if}
-                </div>
-                <button 
-                  type="button" 
-                  class="btn-delete-prog" 
-                  onclick={() => handleDeleteProgramItem(item.id)} 
-                  title="Programmpunkt löschen"
-                  aria-label="Löschen"
-                >
-                  🗑️
-                </button>
-              </div>
-            {/each}
-          {/if}
-        </div>
-      </div>
-
-      <div class="open-day-footer">
-        <span class="open-day-leader">Gesamtleitung: <strong>Karuna M. Wapke</strong></span>
-        <div class="open-day-actions">
-          <button 
-            type="button" 
-            class="open-day-btn" 
-            onclick={() => {
-              searchQuery = 'Tag der offenen Tür';
-              const el = document.getElementById('seminars-list-anchor');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-            title="Im Seminarplan anzeigen"
-          >
-            Im Plan anzeigen ➔
-          </button>
-          <button 
-            type="button" 
-            class="btn-close-subtle" 
-            onclick={() => isOpenDayExpanded = false}
-          >
-            Zuklappen ▲
-          </button>
-        </div>
-      </div>
-    </div>
-  {/if}
 </div>
 
 <div id="seminars-list-anchor"></div>
@@ -711,6 +323,13 @@
     </div>
   {/if}
 
+  {#if saveFeedbackMessage}
+    <div class="seminar-save-feedback-banner">
+      <span>{saveFeedbackMessage}</span>
+      <button type="button" class="btn-undo-close" onclick={() => (saveFeedbackMessage = null)}>✕</button>
+    </div>
+  {/if}
+
   <!-- Seminars Grid / List -->
   <div class="seminars-list">
     {#if filteredSeminars.length === 0}
@@ -781,6 +400,14 @@
               </div>
             {/if}
 
+            {#if seminar.roomName}
+              <div class="seminar-room-row" title="Zugewiesener Seminarraum (wird bei der Wochenplanung gegen Überschneidungen geprüft)">
+                <span class="room-pill-icon">🏛️</span>
+                <span class="room-pill-label">Raum:</span>
+                <strong class="room-pill-name">{seminar.roomName}</strong>
+              </div>
+            {/if}
+
             {#if seminar.note}
               <div class="seminar-note-hint">
                 <span>ℹ️ {seminar.note}</span>
@@ -806,6 +433,15 @@
                 <label class="inline-sem-leader-label">
                   <span>Seminarleitung</span>
                   <input type="text" placeholder="Name der Seminarleitung (leer = offen)" bind:value={editLeader} />
+                </label>
+                <label class="inline-sem-leader-label">
+                  <span>Raum für dieses Seminar</span>
+                  <select bind:value={editRoomId}>
+                    <option value="">-- Kein Raum festgelegt --</option>
+                    {#each SEMINAR_ROOMS as rm (rm.id)}
+                      <option value={rm.id}>{rm.icon} {rm.name}</option>
+                    {/each}
+                  </select>
                 </label>
                 <div class="inline-sem-edit-actions">
                   <button type="button" class="btn-inline-save" onclick={() => saveEditSeminarCard(seminar.id)}>
@@ -834,9 +470,9 @@
                 type="button"
                 class="btn-card-edit-stats"
                 onclick={() => (editingSeminarId === seminar.id ? (editingSeminarId = null) : openEditSeminarCard(seminar))}
-                title="Anmeldezahlen (Zahlend / Nicht zahlend) oder Seminarleitung bearbeiten"
+                title="Anmeldezahlen (Zahlend / Nicht zahlend), Seminarleitung oder Raum bearbeiten"
               >
-                ✏️ Zahlen / SL bearbeiten
+                ✏️ Zahlen / SL / Raum bearbeiten
               </button>
               {#if seminar.isManuallyCancelled}
                 <button
@@ -1014,7 +650,7 @@
   }
 
   .hero-content {
-    max-width: 52%;
+    max-width: 100%;
     z-index: 10;
     color: #ffffff;
     text-shadow: 0 2px 4px rgba(45, 50, 39, 0.4);
@@ -1043,532 +679,6 @@
     line-height: 1.4;
   }
 
-  /* Collapsed Mode: Clean Minimal Pill */
-  .open-day-collapsed-pill {
-    display: inline-flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1.25rem;
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 2px solid #ffcc00;
-    border-radius: 999px;
-    padding: 0.65rem 1.25rem;
-    cursor: pointer;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25), 0 0 20px rgba(255, 204, 0, 0.3);
-    transition: var(--transition-smooth);
-    z-index: 10;
-  }
-
-  .open-day-collapsed-pill:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3), 0 0 25px rgba(255, 204, 0, 0.5);
-    border-color: #ffd54f;
-    background: #ffffff;
-  }
-
-  .collapsed-left {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-  }
-
-  .collapsed-icon {
-    font-size: 1.25rem;
-    line-height: 1;
-  }
-
-  .collapsed-title {
-    font-family: 'Playfair Display', serif;
-    font-size: 1.05rem;
-    font-weight: 800;
-    color: #960040;
-    letter-spacing: 0.01em;
-  }
-
-  .btn-expand-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    background: #960040;
-    color: #ffffff;
-    border: none;
-    border-radius: 999px;
-    padding: 0.35rem 0.85rem;
-    font-family: inherit;
-    font-size: 0.78rem;
-    font-weight: 700;
-    cursor: pointer;
-    transition: var(--transition-smooth);
-    box-shadow: 0 2px 6px rgba(150, 0, 64, 0.25);
-  }
-
-  .btn-expand-pill:hover {
-    background: #7d0034;
-    transform: scale(1.03);
-  }
-
-  .expand-arrow {
-    font-size: 0.7rem;
-    transition: transform 0.2s ease;
-  }
-
-  /* Tag der offenen Tür Highlight Banner (Expanded) */
-  .open-day-banner.expanded {
-    background: rgba(255, 255, 255, 0.97);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 2px solid #ffcc00;
-    border-radius: 18px;
-    padding: 1.4rem 1.6rem;
-    width: 100%;
-    max-width: 580px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3), 0 0 30px rgba(255, 204, 0, 0.4);
-    color: var(--text-primary);
-    position: relative;
-    z-index: 15;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    max-height: 520px;
-    overflow-y: auto;
-  }
-
-  .open-day-banner.expanded::-webkit-scrollbar {
-    width: 6px;
-  }
-  .open-day-banner.expanded::-webkit-scrollbar-thumb {
-    background: #ffe082;
-    border-radius: 4px;
-  }
-
-  .open-day-banner-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-  }
-
-  .btn-collapse {
-    background: rgba(150, 0, 64, 0.08);
-    border: 1px solid rgba(150, 0, 64, 0.2);
-    color: #960040;
-    font-size: 0.75rem;
-    font-weight: 700;
-    border-radius: 8px;
-    padding: 0.25rem 0.6rem;
-    cursor: pointer;
-    transition: var(--transition-smooth);
-    font-family: inherit;
-  }
-
-  .btn-collapse:hover {
-    background: #960040;
-    color: #ffffff;
-  }
-
-  .open-day-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    background: linear-gradient(135deg, #960040, #c41c5a);
-    color: #ffffff;
-    font-size: 0.72rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    padding: 0.25rem 0.65rem;
-    border-radius: 999px;
-    box-shadow: 0 2px 6px rgba(150, 0, 64, 0.25);
-    align-self: flex-start;
-  }
-
-  .badge-pulse-dot {
-    width: 6px;
-    height: 6px;
-    background-color: #ffd54f;
-    border-radius: 50%;
-    animation: pulse-dot 1.5s infinite;
-  }
-
-  @keyframes pulse-dot {
-    0%, 100% { transform: scale(1); opacity: 1; }
-    50% { transform: scale(1.6); opacity: 0.5; }
-  }
-
-  .open-day-header {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.15rem;
-  }
-
-  .open-day-icon {
-    font-size: 2rem;
-    line-height: 1;
-    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));
-  }
-
-  .open-day-title-group {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .open-day-title {
-    font-family: 'Playfair Display', serif;
-    font-size: 1.25rem;
-    font-weight: 800;
-    color: #960040;
-    margin: 0;
-    line-height: 1.2;
-  }
-
-  .open-day-date {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    font-size: 0.88rem;
-    color: #2a1b1b;
-    margin-top: 0.15rem;
-  }
-
-  .open-day-date strong {
-    color: #960040;
-    font-weight: 800;
-  }
-
-  .day-of-week {
-    color: var(--text-secondary);
-    font-weight: 600;
-    font-size: 0.8rem;
-  }
-
-  .location-tag {
-    background: #fff5cc;
-    color: #960040;
-    font-size: 0.72rem;
-    font-weight: 700;
-    padding: 0.15rem 0.45rem;
-    border-radius: 6px;
-    border: 1px solid #ffe082;
-  }
-
-  .open-day-desc {
-    font-size: 0.82rem;
-    color: var(--text-secondary);
-    line-height: 1.35;
-    margin: 0.15rem 0 0.35rem 0;
-  }
-
-  /* Program Section */
-  .open-day-program-section {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    margin-top: 0.15rem;
-  }
-
-  .program-section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    border-bottom: 1px dashed rgba(150, 0, 64, 0.2);
-    padding-bottom: 0.4rem;
-  }
-
-  .program-title-label {
-    font-size: 0.85rem;
-    font-weight: 800;
-    color: #2a1b1b;
-  }
-
-  .btn-add-program-toggle {
-    background: #fff8e1;
-    border: 1px solid #ffe082;
-    color: #960040;
-    font-size: 0.74rem;
-    font-weight: 700;
-    border-radius: 6px;
-    padding: 0.2rem 0.55rem;
-    cursor: pointer;
-    font-family: inherit;
-    transition: var(--transition-smooth);
-  }
-
-  .btn-add-program-toggle:hover {
-    background: #960040;
-    color: #ffffff;
-    border-color: #960040;
-  }
-
-  /* Inline Add Form */
-  .add-program-inline-form {
-    background: #fffcf5;
-    border: 1px solid #ffe082;
-    border-radius: 10px;
-    padding: 0.85rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  }
-
-  .add-program-inline-form h4 {
-    font-size: 0.82rem;
-    margin: 0;
-    color: #960040;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .form-row-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-  }
-
-  .form-subgroup {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-
-  .form-subgroup label {
-    font-size: 0.7rem;
-    font-weight: 700;
-    color: var(--text-secondary);
-    text-transform: uppercase;
-  }
-
-  .form-subgroup input {
-    background: #ffffff;
-    border: 1px solid var(--border-color);
-    border-radius: 6px;
-    padding: 0.35rem 0.55rem;
-    font-size: 0.82rem;
-    font-family: inherit;
-    color: var(--text-primary);
-  }
-
-  .form-subgroup input:focus {
-    outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 2px rgba(150, 0, 64, 0.15);
-  }
-
-  .btn-save-program {
-    background: var(--primary);
-    color: #ffffff;
-    border: none;
-    border-radius: 6px;
-    padding: 0.4rem 0.75rem;
-    font-size: 0.78rem;
-    font-weight: 700;
-    cursor: pointer;
-    align-self: flex-end;
-    font-family: inherit;
-    transition: var(--transition-smooth);
-    margin-top: 0.25rem;
-  }
-
-  .btn-save-program:hover {
-    background: var(--primary-hover);
-  }
-
-  /* Program Items List */
-  .program-items-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    max-height: 220px;
-    overflow-y: auto;
-    padding-right: 0.2rem;
-  }
-
-  .program-items-list::-webkit-scrollbar {
-    width: 4px;
-  }
-  .program-items-list::-webkit-scrollbar-thumb {
-    background: rgba(150, 0, 64, 0.2);
-    border-radius: 2px;
-  }
-
-  .empty-program-msg {
-    font-size: 0.8rem;
-    color: var(--text-secondary);
-    font-style: italic;
-    text-align: center;
-    padding: 1rem 0;
-  }
-
-  .program-item-card {
-    display: grid;
-    grid-template-columns: 110px 1fr auto;
-    align-items: flex-start;
-    gap: 0.65rem;
-    padding: 0.55rem 0.75rem;
-    background: #ffffff;
-    border: 1px solid #ffe082;
-    border-radius: 8px;
-    transition: var(--transition-smooth);
-  }
-
-  .program-item-card:hover {
-    background: #fffdf7;
-    border-color: #ffd54f;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
-  }
-
-  .program-item-card.highlight-item {
-    border-left: 4px solid #ff9800;
-    background: linear-gradient(to right, #fff8e8, #ffffff);
-    box-shadow: 0 2px 8px rgba(217, 119, 36, 0.08);
-  }
-
-  .prog-time-badge {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: 0.76rem;
-    color: #960040;
-    background: #fff5cc;
-    padding: 0.2rem 0.4rem;
-    border-radius: 6px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .prog-clock-icon {
-    font-size: 0.75rem;
-  }
-
-  .prog-details {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    min-width: 0;
-  }
-
-  .prog-title-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .prog-name {
-    font-size: 0.85rem;
-    font-weight: 700;
-    color: var(--text-primary);
-  }
-
-  .lachyoga-badge {
-    background: #ffecb3;
-    color: #b71c1c;
-    font-size: 0.68rem;
-    font-weight: 800;
-    padding: 0.1rem 0.4rem;
-    border-radius: 4px;
-    border: 1px solid #ffe082;
-  }
-
-  .prog-meta-row {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    font-size: 0.74rem;
-    color: var(--text-secondary);
-    font-weight: 600;
-  }
-
-  .prog-desc-text {
-    font-size: 0.73rem;
-    color: var(--text-secondary);
-    margin: 0.15rem 0 0 0;
-    line-height: 1.3;
-  }
-
-  .btn-delete-prog {
-    background: none;
-    border: none;
-    cursor: pointer;
-    font-size: 0.78rem;
-    opacity: 0.4;
-    padding: 0.2rem;
-    transition: opacity 0.2s ease, transform 0.2s ease;
-  }
-
-  .btn-delete-prog:hover {
-    opacity: 1;
-    transform: scale(1.15);
-  }
-
-  .open-day-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding-top: 0.6rem;
-    border-top: 1px solid rgba(255, 224, 130, 0.6);
-    flex-wrap: wrap;
-  }
-
-  .open-day-leader {
-    font-size: 0.78rem;
-    color: var(--text-secondary);
-  }
-
-  .open-day-leader strong {
-    color: #960040;
-  }
-
-  .open-day-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .open-day-btn {
-    background: #960040;
-    color: #ffffff;
-    border: none;
-    border-radius: 8px;
-    padding: 0.35rem 0.75rem;
-    font-size: 0.78rem;
-    font-weight: 700;
-    cursor: pointer;
-    font-family: inherit;
-    transition: var(--transition-smooth);
-    box-shadow: 0 2px 6px rgba(150, 0, 64, 0.2);
-  }
-
-  .open-day-btn:hover {
-    background: #7d0034;
-    transform: translateX(2px);
-    box-shadow: 0 4px 10px rgba(150, 0, 64, 0.3);
-  }
-
-  .btn-close-subtle {
-    background: none;
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 0.35rem 0.65rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text-secondary);
-    cursor: pointer;
-    font-family: inherit;
-    transition: var(--transition-smooth);
-  }
-
-  .btn-close-subtle:hover {
-    background: rgba(0, 0, 0, 0.05);
-    color: var(--text-primary);
-  }
-
   @media (max-width: 950px) {
     .hero-card {
       flex-direction: column;
@@ -1578,15 +688,6 @@
     }
     .hero-content {
       max-width: 100%;
-    }
-    .open-day-banner.expanded {
-      max-width: 100%;
-    }
-    .open-day-collapsed-pill {
-      width: 100%;
-    }
-    .program-item-card {
-      grid-template-columns: 1fr;
     }
   }
 
@@ -2513,7 +1614,8 @@
   }
 
   .inline-sem-edit-grid input,
-  .inline-sem-leader-label input {
+  .inline-sem-leader-label input,
+  .inline-sem-leader-label select {
     padding: 0.32rem 0.5rem;
     border: 1px solid #cbd5e1;
     border-radius: 6px;
@@ -2522,6 +1624,44 @@
     font-weight: 700;
     color: #0f172a;
     background: #ffffff;
+  }
+
+  .seminar-room-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    width: fit-content;
+    padding: 0.22rem 0.65rem;
+    border-radius: 999px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+    font-size: 0.8rem;
+  }
+
+  .room-pill-label {
+    font-weight: 600;
+    color: #3b82f6;
+  }
+
+  .room-pill-name {
+    font-weight: 800;
+    color: #1e3a8a;
+  }
+
+  .seminar-save-feedback-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.7rem 1rem;
+    border-radius: 12px;
+    background: #ecfdf5;
+    border: 1px solid #6ee7b7;
+    color: #065f46;
+    font-size: 0.86rem;
+    font-weight: 700;
+    margin-bottom: 1rem;
   }
 
   .inline-sem-edit-actions {
