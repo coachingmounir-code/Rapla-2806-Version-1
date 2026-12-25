@@ -36,6 +36,8 @@ export interface Seminar {
   weeks: string[]; // ['2026-W45', '2026-W46']
   type: 'fewo' | 'seminar';
   isBlueprint: boolean;
+  upcomingSeminarId?: string;      // Linked ID from upcomingSeminarsData.ts (Kommende Seminare)
+  enforceSeminarOverlap?: boolean; // Enforce room & leader overlap checks in Wochenplanung (e.g. edited in Kommende Seminare)
   isCancelled?: boolean;      // True if seminar is cancelled (Storniert)
   isHiddenFromTeam?: boolean; // True if hidden from Team view (automatically true when cancelled)
   deletedSlotIds?: string[];  // IDs of slots explicitly deleted by Admin (e.g. unnecessary duplicates)
@@ -3620,7 +3622,17 @@ function formatGermanShortRange(startDateStr: string, endDateStr: string): strin
   return `${sDow}. ${String(sd).padStart(2, '0')}.${String(sm).padStart(2, '0')}. bis ${eDow}. ${String(ed).padStart(2, '0')}.${String(em).padStart(2, '0')}.${ey}`;
 }
 
-interface NordseeSeminarSeed {
+export function getSeminarDurationDays(startDateStr?: string, endDateStr?: string): number {
+  if (!startDateStr || !endDateStr) return 0;
+  const [sy, sm, sd] = startDateStr.split('-').map(Number);
+  const [ey, em, ed] = endDateStr.split('-').map(Number);
+  if (!sy || !sm || !sd || !ey || !em || !ed) return 0;
+  const s = new Date(sy, sm - 1, sd, 12, 0, 0).getTime();
+  const e = new Date(ey, em - 1, ed, 12, 0, 0).getTime();
+  return Math.max(0, Math.round((e - s) / 86400000));
+}
+
+export interface NordseeSeminarSeed {
   id: string;
   title: string;
   shortTitle?: string;
@@ -3629,11 +3641,18 @@ interface NordseeSeminarSeed {
   isWE: boolean;
   leader: string;
   colorIndex?: number;
+  roomId?: string;
+  upcomingSeminarId?: string;
+  enforceSeminarOverlap?: boolean;
 }
 
-function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
+export function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
   const isFewo = /ferienwoche|yogaferien/i.test(seed.title);
   const leaderClean = (seed.leader || '').trim() || 'Offen';
+  const assignedRoomId = (seed.roomId || '').trim();
+  const assignedRoomName = assignedRoomId
+    ? getSeminarRoomDisplayName(assignedRoomId)
+    : 'Laut Tagesaushang';
   const color = isFewo
     ? '#ea580c'
     : SEMINAR_ACCENT_PALETTE[(seed.colorIndex ?? 0) % SEMINAR_ACCENT_PALETTE.length];
@@ -3675,7 +3694,8 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
         title: seed.isWE ? 'Eröffnungsrunde & Seminar-Einführung' : 'Begrüßungsrunde / Seminarplan',
         description: `Begrüßung und Vorstellung des Seminarablaufs (${seed.title}).`,
         isOrange: true,
-        roomName: 'Laut Tagesaushang',
+        roomId: assignedRoomId || undefined,
+        roomName: assignedRoomName,
         teacher: leaderClean,
         category: 'evening'
       });
@@ -3693,7 +3713,8 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
         title: 'Abschlussrunde & Praxis-Impulse für zu Hause',
         description: `Gemeinsamer Abschluss und Ausblick (${seed.title}).`,
         isOrange: true,
-        roomName: 'Laut Tagesaushang',
+        roomId: assignedRoomId || undefined,
+        roomName: assignedRoomName,
         teacher: leaderClean,
         category: 'lecture'
       });
@@ -3711,7 +3732,8 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
           title: 'Abschlusskreis & Seminarabschluss (Abreise WE-Seminar)',
           description: `Verabschiedung der Wochenend-Seminargruppe (${seed.title}).`,
           isOrange: true,
-          roomName: 'Laut Tagesaushang',
+          roomId: assignedRoomId || undefined,
+          roomName: assignedRoomName,
           teacher: leaderClean,
           category: 'departure'
         });
@@ -3730,7 +3752,8 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
         title: isFewo ? 'Vortrag & Praxisimpulse (Ferienwoche)' : 'Morgen-Vortrag / Seminar-Einheit',
         description: `Morgendliche Theorie- und Praxiseinheit (${seed.title}).`,
         isOrange: true,
-        roomName: 'Laut Tagesaushang',
+        roomId: assignedRoomId || undefined,
+        roomName: assignedRoomName,
         teacher: leaderClean,
         category: 'lecture'
       });
@@ -3747,7 +3770,8 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
         title: isFewo ? 'Nachmittags-Programm / Ausflug' : 'Workshop & Vertiefung',
         description: `Nachmittagseinheit im Rahmen von „${seed.title}“.`,
         isOrange: true,
-        roomName: isFewo ? 'Treffpunkt Eingang' : 'Laut Tagesaushang',
+        roomId: isFewo ? undefined : (assignedRoomId || undefined),
+        roomName: isFewo ? 'Treffpunkt Eingang' : assignedRoomName,
         teacher: leaderClean,
         category: 'afternoon'
       });
@@ -3765,7 +3789,8 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
           title: 'Seminar-Abendprogramm',
           description: `Abendvertiefung / Austausch (${seed.title}).`,
           isOrange: true,
-          roomName: 'Laut Tagesaushang',
+          roomId: assignedRoomId || undefined,
+          roomName: assignedRoomName,
           teacher: leaderClean,
           category: 'evening'
         });
@@ -3789,8 +3814,8 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
     shortTitle: defaultShort,
     subtitle: formatGermanShortRange(seed.startDate, seed.endDate),
     leader: leaderClean,
-    roomName: 'Laut Tagesaushang',
-    roomId: '',
+    roomName: assignedRoomName,
+    roomId: assignedRoomId,
     color,
     startDate: seed.startDate,
     endDate: seed.endDate,
@@ -3799,9 +3824,13 @@ function buildNordseeBlueprintSeminar(seed: NordseeSeminarSeed): Seminar {
     weeks: Array.from(weekSet),
     type: isFewo ? 'fewo' : 'seminar',
     isBlueprint: true,
+    upcomingSeminarId: seed.upcomingSeminarId,
+    enforceSeminarOverlap: seed.enforceSeminarOverlap,
     slots,
     notes: [
-      'Seminareinheiten laut Tagesaushang im Haus Yoga Vidya Nordsee.',
+      assignedRoomId
+        ? `Seminarraum: ${assignedRoomName} (aus Kommende Seminare zugewiesen).`
+        : 'Seminareinheiten laut Tagesaushang im Haus Yoga Vidya Nordsee.',
       'Gemeinsame Teilnahme am offenen Hausprogramm (Morgen-/Abend-Satsang, Yogastunden, Vollwert-Buffet).'
     ]
   };
@@ -3918,12 +3947,22 @@ export const DEFAULT_SEMINARS: Seminar[] = [
   YLA2J_PRUEFUNG_SANSKRIT_SEMINAR
 ];
 
+let cachedSeminarsRaw: string | null | undefined = undefined;
+let cachedRegisteredSeminars: Seminar[] | null = null;
+
 // Helper to get all seminars
 export function getRegisteredSeminars(): Seminar[] {
   if (typeof window === 'undefined') return DEFAULT_SEMINARS;
   try {
     const raw = localStorage.getItem('rapla_seminars');
-    if (!raw) return JSON.parse(JSON.stringify(DEFAULT_SEMINARS));
+    if (raw === cachedSeminarsRaw && cachedRegisteredSeminars) {
+      return cachedRegisteredSeminars;
+    }
+    if (!raw) {
+      cachedSeminarsRaw = raw;
+      cachedRegisteredSeminars = JSON.parse(JSON.stringify(DEFAULT_SEMINARS));
+      return cachedRegisteredSeminars!;
+    }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
       const upgradedIds = new Set(['sem-2026-11-20-we-pilates', 'sem-2026-11-22-fewo-beate', 'sem-2026-11-22-schweigeretreat', 'sem-2026-12-04-we-yla2j-pruefung']);
@@ -3941,6 +3980,8 @@ export function getRegisteredSeminars(): Seminar[] {
           merged.push(JSON.parse(JSON.stringify(defSem)));
         }
       }
+      cachedSeminarsRaw = raw;
+      cachedRegisteredSeminars = merged;
       return merged;
     }
   } catch {}
@@ -4130,7 +4171,7 @@ export function doesSeminarPersonMatchTeacher(
   if (targetTokens.length === 0) return false;
 
   const subPersons = slotPersonRaw
-    .split(/[,+/&]+|\bund\b/i)
+    .split(/[,;+/&]+|\bund\b/i)
     .map(s => s.trim())
     .filter(Boolean);
 
@@ -4290,8 +4331,37 @@ export interface SeminarConflictInfo {
 }
 
 /**
+ * Computes the general Ashram seminar occupancy window for a seminar configured
+ * via "Kommende Seminare" (or without a custom slot-by-slot PDF schedule).
+ */
+function getGeneralSeminarWindowForDate(
+  seminar: Seminar,
+  isoDate: string,
+  dayOfWeek: number
+): { start: string; end: string; label: string } | null {
+  if (!seminar.startDate || !seminar.endDate) return null;
+  if (isoDate < seminar.startDate || isoDate > seminar.endDate) return null;
+  const durationDays = getSeminarDurationDays(seminar.startDate, seminar.endDate);
+  if (durationDays > 35) return null; // Skip multi-month/multi-year overview entries
+
+  if (seminar.startDate === seminar.endDate) {
+    return { start: '08:00', end: '22:00', label: '08:00–22:00 Uhr' };
+  }
+  if (isoDate === seminar.startDate) {
+    return { start: '16:00', end: '22:00', label: 'ab 16:00 Uhr (Anreisetag)' };
+  }
+  if (isoDate === seminar.endDate) {
+    const isWeekendEnd = dayOfWeek === 0 || durationDays <= 3;
+    return isWeekendEnd
+      ? { start: '08:00', end: '15:00', label: '08:00–15:00 Uhr (Abreisetag)' }
+      : { start: '08:00', end: '12:00', label: '08:00–12:00 Uhr (Abreisetag)' };
+  }
+  return { start: '08:00', end: '22:00', label: '08:00–22:00 Uhr (Seminartag)' };
+}
+
+/**
  * Checks whether a teacher is occupied in an internal seminar slot (isOrange === true)
- * at the given day and time window of a target week.
+ * or leading an active configured seminar at the given day and time window of a target week.
  */
 export function getSeminarConflictForTeacher(
   teacherName: string,
@@ -4317,59 +4387,92 @@ export function getSeminarConflictForTeacher(
 
   for (const seminar of activeSeminars) {
     if (!isSeminarVisibleInTeam(seminar)) continue;
-    // Skip generic auto-generated blueprint placeholders where no concrete room/schedule is locked
-    if (seminar.isBlueprint) continue;
 
-    const deletedSet = new Set(seminar.deletedSlotIds || []);
-    const daySlots = (seminar.slots || []).filter(sl => {
-      if (deletedSet.has(sl.id)) return false;
-      if (!sl.isOrange) return false;
-      if (sl.dateStr) return sl.dateStr === isoDate;
-      if (seminar.startDate && seminar.endDate && (isoDate < seminar.startDate || isoDate > seminar.endDate)) {
-        return false;
+    const isEnforced = Boolean(seminar.enforceSeminarOverlap);
+    const hasExplicitSlots = Array.isArray(seminar.slots) && seminar.slots.length > 0;
+    const shouldCheckSlots = !seminar.isBlueprint || isEnforced;
+    const shouldCheckGeneralWindow = isEnforced && !hasExplicitSlots;
+
+    if (!shouldCheckSlots && !shouldCheckGeneralWindow) continue;
+
+    if (shouldCheckSlots && hasExplicitSlots) {
+      const deletedSet = new Set(seminar.deletedSlotIds || []);
+      const daySlots = (seminar.slots || []).filter(sl => {
+        if (deletedSet.has(sl.id)) return false;
+        if (!sl.isOrange) return false;
+        if (sl.dateStr) return sl.dateStr === isoDate;
+        if (seminar.startDate && seminar.endDate && (isoDate < seminar.startDate || isoDate > seminar.endDate)) {
+          return false;
+        }
+        return sl.dayOfWeek === dayOfWeek;
+      });
+
+      for (const slot of daySlots) {
+        const effectivePerson = (slot.teacher || seminar.leader || '').trim();
+        if (!doesSeminarPersonMatchTeacher(effectivePerson, teacherName, teacherId)) continue;
+        if (!seminarTimesOverlap(startTime, endTime, slot.startTime, slot.endTime)) continue;
+
+        const sharedSatsangVortrag = isSharedMorningSatsangVortragSlot(slot);
+
+        // If a seminar has a pure 07:00-08:00 Satsang slot (not a 07:00-09:15 Satsang & Vortrag block),
+        // it is the identical house Satsang.
+        if (!sharedSatsangVortrag && isPureMorningSatsangCourse && slot.startTime === '07:00' && slot.endTime === '08:00') {
+          continue;
+        }
+
+        // Open seminar yoga class that is itself represented as an open Wochenplan course (e.g. Räkelyoga or Yogilates on Sunday 09:15)
+        const slotTitleLower = (slot.title || '').toLowerCase();
+        if (
+          ((cNameLower.includes('räkel') || cNameLower.includes('raekel')) &&
+            (slotTitleLower.includes('räkel') || slotTitleLower.includes('raekel') || slotTitleLower.includes('(offen)'))) ||
+          ((cNameLower.includes('yogilates') || cNameLower.includes('jogi-lates') || cNameLower.includes('pilates')) &&
+            (slotTitleLower.includes('yogilates') || slotTitleLower.includes('offene yogastunde')))
+        ) {
+          continue;
+        }
+
+        const cleanTitle = cleanSeminarSlotTitle(slot.title);
+        const resolvedRoomName = slot.roomId
+          ? getSeminarRoomDisplayName(slot.roomId, slot.roomName || seminar.roomName)
+          : (slot.roomName || seminar.roomName || 'Laut Tagesaushang');
+
+        return {
+          seminarId: seminar.id,
+          seminarTitle: seminar.title,
+          seminarShortTitle: seminar.shortTitle,
+          slotId: slot.id,
+          slotTitle: cleanTitle,
+          timeRange: `${slot.startTime}–${slot.endTime} Uhr`,
+          roomName: resolvedRoomName,
+          isSharedSatsangVortrag: sharedSatsangVortrag
+        };
       }
-      return sl.dayOfWeek === dayOfWeek;
-    });
+    }
 
-    for (const slot of daySlots) {
-      const effectivePerson = (slot.teacher || seminar.leader || '').trim();
-      if (!doesSeminarPersonMatchTeacher(effectivePerson, teacherName, teacherId)) continue;
-      if (!seminarTimesOverlap(startTime, endTime, slot.startTime, slot.endTime)) continue;
-
-      const sharedSatsangVortrag = isSharedMorningSatsangVortragSlot(slot);
-
-      // If a seminar has a pure 07:00-08:00 Satsang slot (not a 07:00-09:15 Satsang & Vortrag block),
-      // it is the identical house Satsang.
-      if (!sharedSatsangVortrag && isPureMorningSatsangCourse && slot.startTime === '07:00' && slot.endTime === '08:00') {
-        continue;
+    if (shouldCheckGeneralWindow && doesSeminarPersonMatchTeacher(seminar.leader, teacherName, teacherId)) {
+      if (isPureMorningSatsangCourse) continue;
+      const win = getGeneralSeminarWindowForDate(seminar, isoDate, dayOfWeek);
+      if (win && seminarTimesOverlap(startTime, endTime, win.start, win.end)) {
+        const semTitleLower = (seminar.title || '').toLowerCase();
+        if (
+          ((cNameLower.includes('räkel') || cNameLower.includes('raekel')) && semTitleLower.includes('räkel')) ||
+          ((cNameLower.includes('yogilates') || cNameLower.includes('jogi-lates')) && semTitleLower.includes('pilates'))
+        ) {
+          continue;
+        }
+        const resolvedRoomName = seminar.roomId
+          ? getSeminarRoomDisplayName(seminar.roomId, seminar.roomName)
+          : (seminar.roomName || 'Laut Tagesaushang');
+        return {
+          seminarId: seminar.id,
+          seminarTitle: seminar.title,
+          seminarShortTitle: seminar.shortTitle,
+          slotId: 'upcoming-general-leader',
+          slotTitle: 'Seminarleitung',
+          timeRange: win.label,
+          roomName: resolvedRoomName
+        };
       }
-
-      // Open seminar yoga class that is itself represented as an open Wochenplan course (e.g. Räkelyoga or Yogilates on Sunday 09:15)
-      const slotTitleLower = (slot.title || '').toLowerCase();
-      if (
-        ((cNameLower.includes('räkel') || cNameLower.includes('raekel')) &&
-          (slotTitleLower.includes('räkel') || slotTitleLower.includes('raekel') || slotTitleLower.includes('(offen)'))) ||
-        ((cNameLower.includes('yogilates') || cNameLower.includes('jogi-lates') || cNameLower.includes('pilates')) &&
-          (slotTitleLower.includes('yogilates') || slotTitleLower.includes('offene yogastunde')))
-      ) {
-        continue;
-      }
-
-      const cleanTitle = cleanSeminarSlotTitle(slot.title);
-      const resolvedRoomName = slot.roomId
-        ? getSeminarRoomDisplayName(slot.roomId, slot.roomName || seminar.roomName)
-        : (slot.roomName || seminar.roomName || 'Laut Tagesaushang');
-
-      return {
-        seminarId: seminar.id,
-        seminarTitle: seminar.title,
-        seminarShortTitle: seminar.shortTitle,
-        slotId: slot.id,
-        slotTitle: cleanTitle,
-        timeRange: `${slot.startTime}–${slot.endTime} Uhr`,
-        roomName: resolvedRoomName,
-        isSharedSatsangVortrag: sharedSatsangVortrag
-      };
     }
   }
 
@@ -4379,7 +4482,8 @@ export function getSeminarConflictForTeacher(
 /**
  * Checks whether a room is occupied by an active, visible seminar slot (isOrange === true)
  * at the given day and time window of a target week, or blocked by a seminar-wide room rule
- * (such as no open yoga classes in Radha Krishna Raum on Saturday & Sunday until 15:00 during 2J-YLA WE 4).
+ * (such as no open yoga classes in Radha Krishna Raum on Saturday & Sunday until 15:00 during 2J-YLA WE 4,
+ * or a room explicitly assigned to a seminar via "Kommende Seminare").
  */
 export function getSeminarRoomConflict(
   roomId: string,
@@ -4409,6 +4513,7 @@ export function getSeminarRoomConflict(
   const isOnn = cNameLower.includes('om namo') || cNameLower.includes('narayanaya');
   const isMeditation = (cNameLower.includes('meditation') || cNameLower.includes('medi.') || (cStyleLower.includes('meditation') && !isOnn)) && !cNameLower.includes('satsang') && !isOnn;
   const isSatsang = cNameLower.includes('satsang');
+  const isPureHouseSatsang = isSatsang && !cNameLower.includes('einführung') && !cNameLower.includes('einfuehrung');
   const isEntspannung = cStyleLower.includes('entspannung') || cNameLower.includes('entspannung') || cNameLower.includes('klangreise') || cNameLower.includes('peziebälle') || cNameLower.includes('spaziergang') || cNameLower.includes('am kamin');
   const isSonstiges = cStyleLower.includes('sonstiges') || cStyleLower.includes('buffet') || cNameLower.includes('hausführung') || cNameLower.includes('hausfuehrung');
   const isPranayama = cNameLower.includes('pranayama') || cStyleLower.includes('pranayama');
@@ -4419,7 +4524,14 @@ export function getSeminarRoomConflict(
 
   for (const seminar of activeSeminars) {
     if (!isSeminarVisibleInTeam(seminar)) continue;
-    if (seminar.isBlueprint) continue;
+
+    const isEnforced = Boolean(seminar.enforceSeminarOverlap);
+    const hasExplicitSlots = Array.isArray(seminar.slots) && seminar.slots.length > 0;
+    const shouldCheckSlots = !seminar.isBlueprint || isEnforced;
+    const shouldCheckGeneralRoomWindow =
+      Boolean(seminar.roomId) && isEnforced && !hasExplicitSlots;
+
+    if (!shouldCheckSlots && !shouldCheckGeneralRoomWindow) continue;
 
     // Special domain rule for 2-Year YLA WE 4 in KW 47:
     // On Saturday (2026-11-14) and Sunday until 15:00 (2026-11-15 < 15:00), no open yoga classes may take place in Radha Krishna Raum (room-2).
@@ -4440,53 +4552,79 @@ export function getSeminarRoomConflict(
       };
     }
 
-    const deletedSet = new Set(seminar.deletedSlotIds || []);
-    const daySlots = (seminar.slots || []).filter(sl => {
-      if (deletedSet.has(sl.id)) return false;
-      if (!sl.isOrange) return false;
-      if (!isIndoorSeminarRoomSlot(sl)) return false;
-      if (sl.dateStr) return sl.dateStr === isoDate;
-      if (seminar.startDate && seminar.endDate && (isoDate < seminar.startDate || isoDate > seminar.endDate)) {
-        return false;
+    if (shouldCheckSlots && hasExplicitSlots) {
+      const deletedSet = new Set(seminar.deletedSlotIds || []);
+      const daySlots = (seminar.slots || []).filter(sl => {
+        if (deletedSet.has(sl.id)) return false;
+        if (!sl.isOrange) return false;
+        if (!isIndoorSeminarRoomSlot(sl)) return false;
+        if (sl.dateStr) return sl.dateStr === isoDate;
+        if (seminar.startDate && seminar.endDate && (isoDate < seminar.startDate || isoDate > seminar.endDate)) {
+          return false;
+        }
+        return sl.dayOfWeek === dayOfWeek;
+      });
+
+      for (const slot of daySlots) {
+        const effectiveRoomId = slot.roomId || seminar.roomId;
+        if (effectiveRoomId !== roomId) continue;
+        if (!seminarTimesOverlap(startTime, endTime, slot.startTime, slot.endTime)) continue;
+
+        const sharedSatsangVortrag = isSharedMorningSatsangVortragSlot(slot);
+        if (isPureMorningSatsangCourse && (sharedSatsangVortrag || (slot.startTime === '07:00' && slot.endTime === '08:00'))) {
+          continue;
+        }
+
+        const slotTitleLower = (slot.title || '').toLowerCase();
+        if (
+          ((cNameLower.includes('räkel') || cNameLower.includes('raekel')) &&
+            (slotTitleLower.includes('räkel') || slotTitleLower.includes('raekel') || slotTitleLower.includes('(offen)'))) ||
+          ((cNameLower.includes('yogilates') || cNameLower.includes('jogi-lates') || cNameLower.includes('pilates')) &&
+            (slotTitleLower.includes('yogilates') || slotTitleLower.includes('offene yogastunde')))
+        ) {
+          continue;
+        }
+
+        const cleanTitle = cleanSeminarSlotTitle(slot.title);
+        const resolvedRoomName = effectiveRoomId
+          ? getSeminarRoomDisplayName(effectiveRoomId, slot.roomName || seminar.roomName)
+          : (slot.roomName || seminar.roomName || 'Seminarraum');
+
+        return {
+          seminarId: seminar.id,
+          seminarTitle: seminar.title,
+          seminarShortTitle: seminar.shortTitle,
+          slotId: slot.id,
+          slotTitle: cleanTitle,
+          timeRange: `${slot.startTime}–${slot.endTime} Uhr`,
+          roomName: resolvedRoomName,
+          isSharedSatsangVortrag: sharedSatsangVortrag
+        };
       }
-      return sl.dayOfWeek === dayOfWeek;
-    });
+    }
 
-    for (const slot of daySlots) {
-      const effectiveRoomId = slot.roomId || seminar.roomId;
-      if (effectiveRoomId !== roomId) continue;
-      if (!seminarTimesOverlap(startTime, endTime, slot.startTime, slot.endTime)) continue;
-
-      const sharedSatsangVortrag = isSharedMorningSatsangVortragSlot(slot);
-      if (isPureMorningSatsangCourse && (sharedSatsangVortrag || (slot.startTime === '07:00' && slot.endTime === '08:00'))) {
-        continue;
+    if (shouldCheckGeneralRoomWindow && seminar.roomId === roomId) {
+      // Open house Satsang & ONN are shared with all seminars and never blocked by a general room assignment
+      if (isPureHouseSatsang || isOnn) continue;
+      const win = getGeneralSeminarWindowForDate(seminar, isoDate, dayOfWeek);
+      if (win && seminarTimesOverlap(startTime, endTime, win.start, win.end)) {
+        const semTitleLower = (seminar.title || '').toLowerCase();
+        if (
+          ((cNameLower.includes('räkel') || cNameLower.includes('raekel')) && semTitleLower.includes('räkel')) ||
+          ((cNameLower.includes('yogilates') || cNameLower.includes('jogi-lates')) && semTitleLower.includes('pilates'))
+        ) {
+          continue;
+        }
+        return {
+          seminarId: seminar.id,
+          seminarTitle: seminar.title,
+          seminarShortTitle: seminar.shortTitle,
+          slotId: 'upcoming-general-room',
+          slotTitle: 'Seminar-Raumbelegung',
+          timeRange: win.label,
+          roomName: getSeminarRoomDisplayName(seminar.roomId, seminar.roomName)
+        };
       }
-
-      const slotTitleLower = (slot.title || '').toLowerCase();
-      if (
-        ((cNameLower.includes('räkel') || cNameLower.includes('raekel')) &&
-          (slotTitleLower.includes('räkel') || slotTitleLower.includes('raekel') || slotTitleLower.includes('(offen)'))) ||
-        ((cNameLower.includes('yogilates') || cNameLower.includes('jogi-lates') || cNameLower.includes('pilates')) &&
-          (slotTitleLower.includes('yogilates') || slotTitleLower.includes('offene yogastunde')))
-      ) {
-        continue;
-      }
-
-      const cleanTitle = cleanSeminarSlotTitle(slot.title);
-      const resolvedRoomName = effectiveRoomId
-        ? getSeminarRoomDisplayName(effectiveRoomId, slot.roomName || seminar.roomName)
-        : (slot.roomName || seminar.roomName || 'Seminarraum');
-
-      return {
-        seminarId: seminar.id,
-        seminarTitle: seminar.title,
-        seminarShortTitle: seminar.shortTitle,
-        slotId: slot.id,
-        slotTitle: cleanTitle,
-        timeRange: `${slot.startTime}–${slot.endTime} Uhr`,
-        roomName: resolvedRoomName,
-        isSharedSatsangVortrag: sharedSatsangVortrag
-      };
     }
   }
 

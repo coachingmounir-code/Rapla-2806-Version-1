@@ -1,6 +1,7 @@
 // 4-wöchige Yogalehrerausbildung (YLA) Data Store & Types
 import ylaCurriculumData from './data/yla_curriculum.json' with { type: 'json' };
 import { supabase } from './supabaseClient';
+import { appPath } from './paths';
 
 export const YLA_TEACHERS = [
   'Abha',
@@ -285,7 +286,7 @@ export function setYlaAssignment(weekNumber: number, dayCol: string, rowNumber: 
     localStorage.setItem(STORAGE_KEY, jsonStr);
 
     // Asynchronously push to Cloud via same-origin proxy (with direct Supabase fallback) so all users & Wi-Fi networks stay synced
-    fetch(`/api/cloud-state?_t=${Date.now()}`, {
+    fetch(appPath(`/api/cloud-state?_t=${Date.now()}`), {
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },

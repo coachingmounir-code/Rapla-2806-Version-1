@@ -1,4 +1,13 @@
 import { db } from './db';
+import {
+  buildNordseeBlueprintSeminar,
+  getSeminarDurationDays,
+  getSeminarRoomDisplayName,
+  getLeaderShortName,
+  isIndoorSeminarRoomSlot,
+  replaceRoomMentionInText,
+  type Seminar
+} from './seminarData';
 
 export interface UpcomingSeminarItem {
   id: string;
@@ -12,6 +21,8 @@ export interface UpcomingSeminarItem {
   currentTN: number; // Zahlende Gäste
   extraStat?: number; // Nicht zahlende Gäste (3. Spalte aus Max. / Zahlend / Nicht zahlend)
   leader: string;
+  roomId?: string;   // Zugewiesener Seminarraum (z. B. 'room-2', 'room-5')
+  roomName?: string; // Anzeigename des Seminarraums (z. B. 'Radha Krishna Raum')
   isStrikethrough?: boolean;
   isManuallyCancelled?: boolean;
   leaderPrefixBadge?: string;
@@ -23,6 +34,8 @@ export interface UpcomingSeminarOverride {
   extraStat?: number;
   maxTN?: number;
   leader?: string;
+  roomId?: string;
+  roomName?: string;
   title?: string;
   note?: string;
 }
@@ -1135,6 +1148,60 @@ function dispatchUpcomingSeminarsChanged(): void {
   }
 }
 
+function normalizeSeminarTitleForMatch(title: string): string {
+  return (title || '')
+    .toLowerCase()
+    .replace(/[–—]/g, '-')
+    .replace(/[^a-z0-9äöüß]+/g, ' ')
+    .trim();
+}
+
+export function findMatchingRegisteredSeminar(
+  seminars: Seminar[],
+  target: Pick<UpcomingSeminarItem, 'id' | 'title' | 'startDate' | 'endDate'>
+): Seminar | undefined {
+  if (!Array.isArray(seminars) || !target) return undefined;
+
+  const byLink = seminars.find((rs) => rs.upcomingSeminarId === target.id);
+  if (byLink) return byLink;
+
+  const targetNorm = normalizeSeminarTitleForMatch(target.title);
+  const sameDateList = seminars.filter(
+    (rs) => rs.startDate === target.startDate && rs.endDate === target.endDate
+  );
+  if (sameDateList.length === 0) return undefined;
+
+  const exact = sameDateList.find(
+    (rs) => normalizeSeminarTitleForMatch(rs.title) === targetNorm
+  );
+  if (exact) return exact;
+
+  const includesMatch = sameDateList.find((rs) => {
+    const rsNorm = normalizeSeminarTitleForMatch(rs.title);
+    return rsNorm.includes(targetNorm) || targetNorm.includes(rsNorm);
+  });
+  if (includesMatch) return includesMatch;
+
+  // Token overlap fallback for slightly reworded detailed seminar titles on exact same dates
+  const targetTokens = targetNorm.split(' ').filter((t) => t.length >= 3);
+  if (targetTokens.length >= 2) {
+    let best: Seminar | undefined;
+    let bestScore = 0;
+    for (const rs of sameDateList) {
+      const rsTokens = new Set(normalizeSeminarTitleForMatch(rs.title).split(' ').filter((t) => t.length >= 3));
+      const shared = targetTokens.filter((t) => rsTokens.has(t)).length;
+      const ratio = shared / targetTokens.length;
+      if (shared >= 2 && ratio >= 0.5 && ratio > bestScore) {
+        bestScore = ratio;
+        best = rs;
+      }
+    }
+    if (best) return best;
+  }
+
+  return undefined;
+}
+
 export function deleteUpcomingSeminar(seminarId: string): void {
   if (!seminarId) return;
   const current = new Set(getDeletedUpcomingSeminarIds());
@@ -1146,12 +1213,7 @@ export function deleteUpcomingSeminar(seminarId: string): void {
   if (target) {
     try {
       const regSeminars = db.getSeminars();
-      const match = regSeminars.find(
-        (rs) =>
-          rs.startDate === target.startDate &&
-          rs.endDate === target.endDate &&
-          rs.title.toLowerCase().trim() === target.title.toLowerCase().trim()
-      );
+      const match = findMatchingRegisteredSeminar(regSeminars, target);
       if (match && !match.isCancelled) {
         db.updateSeminarGlobal(match.id, { isCancelled: true, isHiddenFromTeam: true });
       }
@@ -1169,12 +1231,7 @@ export function restoreUpcomingSeminar(seminarId: string): void {
   if (target) {
     try {
       const regSeminars = db.getSeminars();
-      const match = regSeminars.find(
-        (rs) =>
-          rs.startDate === target.startDate &&
-          rs.endDate === target.endDate &&
-          rs.title.toLowerCase().trim() === target.title.toLowerCase().trim()
-      );
+      const match = findMatchingRegisteredSeminar(regSeminars, target);
       if (match && match.isCancelled) {
         db.updateSeminarGlobal(match.id, { isCancelled: false, isHiddenFromTeam: false });
       }
@@ -1183,14 +1240,125 @@ export function restoreUpcomingSeminar(seminarId: string): void {
   dispatchUpcomingSeminarsChanged();
 }
 
+function syncUpcomingSeminarToRegisteredSeminars(
+  seminarId: string,
+  updates: UpcomingSeminarOverride,
+  mergedOverride: UpcomingSeminarOverride
+): void {
+  const baseSem = ALL_NORDSEE_SEMINARS.find((s) => s.id === seminarId);
+  if (!baseSem) return;
+
+  // Skip multi-month/multi-year umbrella entries (e.g. 10-WE-Weiterbildung spanning > 35 days)
+  if (getSeminarDurationDays(baseSem.startDate, baseSem.endDate) > 35) return;
+
+  try {
+    const seminars: Seminar[] = JSON.parse(JSON.stringify(db.getSeminars()));
+    const match = findMatchingRegisteredSeminar(seminars, baseSem);
+    const effectiveLeader = (
+      mergedOverride.leader !== undefined ? mergedOverride.leader : baseSem.leader
+    ).trim();
+    const effectiveRoomId = (
+      mergedOverride.roomId !== undefined ? mergedOverride.roomId : (match?.roomId || '')
+    ).trim();
+    const effectiveRoomName = effectiveRoomId
+      ? getSeminarRoomDisplayName(effectiveRoomId)
+      : 'Laut Tagesaushang';
+    const effectiveTitle = (mergedOverride.title || baseSem.title).trim();
+
+    if (match) {
+      match.upcomingSeminarId = seminarId;
+      match.enforceSeminarOverlap = true;
+
+      if (updates.title !== undefined && effectiveTitle) {
+        match.title = effectiveTitle;
+      }
+
+      if (updates.leader !== undefined) {
+        const leaderLabel = effectiveLeader || 'Offen';
+        match.leader = leaderLabel;
+        if (match.type === 'fewo' && match.shortTitle.startsWith('FEWO ')) {
+          match.shortTitle = `FEWO ${getLeaderShortName(leaderLabel)}`;
+        }
+        for (const slot of match.slots || []) {
+          if (slot.isOrange || slot.teacher) {
+            slot.teacher = leaderLabel;
+          }
+        }
+      }
+
+      if (updates.roomId !== undefined) {
+        if (effectiveRoomId) {
+          match.roomId = effectiveRoomId;
+          match.roomName = effectiveRoomName;
+          if (Array.isArray(match.notes)) {
+            match.notes = match.notes.map((n) => replaceRoomMentionInText(n, effectiveRoomName) || n);
+          }
+          for (const slot of match.slots || []) {
+            if (isIndoorSeminarRoomSlot(slot)) {
+              slot.roomId = effectiveRoomId;
+              slot.roomName = effectiveRoomName;
+              slot.description = replaceRoomMentionInText(slot.description, effectiveRoomName);
+            }
+          }
+        } else {
+          match.roomId = '';
+          match.roomName = 'Laut Tagesaushang';
+          for (const slot of match.slots || []) {
+            if (isIndoorSeminarRoomSlot(slot)) {
+              slot.roomId = undefined;
+              slot.roomName = 'Laut Tagesaushang';
+            }
+          }
+        }
+      }
+
+      db.saveSeminars(seminars, true);
+    } else {
+      const isCancelled = getDeletedUpcomingSeminarIds().includes(seminarId);
+      const created = buildNordseeBlueprintSeminar({
+        id: `sem-upcoming-${seminarId}`,
+        title: effectiveTitle,
+        startDate: baseSem.startDate,
+        endDate: baseSem.endDate,
+        isWE: baseSem.isWE,
+        leader: effectiveLeader || 'Offen',
+        roomId: effectiveRoomId,
+        upcomingSeminarId: seminarId,
+        enforceSeminarOverlap: true
+      });
+      if (isCancelled) {
+        created.isCancelled = true;
+        created.isHiddenFromTeam = true;
+      }
+      seminars.push(created);
+      db.saveSeminars(seminars, true);
+    }
+  } catch (e) {
+    console.error('Failed to sync upcoming seminar to registered seminars:', e);
+  }
+}
+
 export function updateUpcomingSeminarItem(seminarId: string, updates: UpcomingSeminarOverride): void {
   if (!seminarId) return;
+  const normalizedUpdates: UpcomingSeminarOverride = { ...updates };
+  if (normalizedUpdates.roomId !== undefined) {
+    const cleanRoomId = normalizedUpdates.roomId.trim();
+    normalizedUpdates.roomId = cleanRoomId;
+    normalizedUpdates.roomName = cleanRoomId ? getSeminarRoomDisplayName(cleanRoomId, normalizedUpdates.roomName) : '';
+  }
+
   const current = { ...getUpcomingSeminarOverrides() };
-  current[seminarId] = {
+  const mergedOverride: UpcomingSeminarOverride = {
     ...(current[seminarId] || {}),
-    ...updates
+    ...normalizedUpdates
   };
+  current[seminarId] = mergedOverride;
   db.setStored(UPCOMING_SEMINAR_OVERRIDES_KEY, current, true);
+
+  // Synchronize changes (room, leader, title) directly into rapla_seminars & room reservations
+  // so Wochenplanung immediately checks room and Seminarleiter overlaps against this seminar.
+  syncUpcomingSeminarToRegisteredSeminars(seminarId, normalizedUpdates, mergedOverride);
+
   dispatchUpcomingSeminarsChanged();
 }
 
@@ -1202,11 +1370,27 @@ export function getEffectiveNordseeSeminars(options?: {
   const includeDeleted = options?.includeDeleted ?? false;
   const deletedSet = new Set(options?.deletedIds ?? getDeletedUpcomingSeminarIds());
   const overrides = options?.overrides ?? getUpcomingSeminarOverrides();
+  let registeredSeminars: Seminar[] = [];
+  try {
+    registeredSeminars = db.getSeminars();
+  } catch {}
 
   return ALL_NORDSEE_SEMINARS
     .map((sem) => {
       const ov = overrides[sem.id];
       const isManuallyCancelled = deletedSet.has(sem.id);
+      const matchedReg = findMatchingRegisteredSeminar(registeredSeminars, sem);
+
+      let resolvedRoomId = '';
+      let resolvedRoomName = '';
+      if (ov && ov.roomId !== undefined) {
+        resolvedRoomId = ov.roomId.trim();
+        resolvedRoomName = resolvedRoomId ? getSeminarRoomDisplayName(resolvedRoomId, ov.roomName) : '';
+      } else if (matchedReg && matchedReg.roomId) {
+        resolvedRoomId = matchedReg.roomId;
+        resolvedRoomName = getSeminarRoomDisplayName(matchedReg.roomId, matchedReg.roomName);
+      }
+
       return {
         ...sem,
         ...(ov ? {
@@ -1217,6 +1401,8 @@ export function getEffectiveNordseeSeminars(options?: {
           title: ov.title !== undefined ? ov.title : sem.title,
           note: ov.note !== undefined ? ov.note : sem.note
         } : {}),
+        roomId: resolvedRoomId,
+        roomName: resolvedRoomName,
         isManuallyCancelled
       };
     })

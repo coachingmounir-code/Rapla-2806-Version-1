@@ -69,13 +69,13 @@
       "maxSatsangsPerWeek": 0,
       "maxMorningSatsangsPerWeek": 0,
       "maxYogaClassesPerWeek": 0,
-      "maxOnnPerWeek": 0,
+      "maxOnnPerWeek": 1,
       "maxAnfaengerYogaPerWeek": 0,
       "isYogaTeacher": false,
       "canLeadSatsang": false,
       "canLeadPranayama": false,
       "canLeadSatsangEinfuehrung": false,
-      "canLeadOnn": false,
+      "canLeadOnn": true,
       "noYogaOnWeekend": false,
       "noTwoYogaSameDay": true,
       "weekendAfternoonOnly": false,
@@ -84,7 +84,7 @@
       "customCourseNames": [],
       "availabilityRestrictions": [],
       "preferredAvailability": [],
-      "maxClassesPerDay": 0
+      "maxClassesPerDay": 1
     },
     "abha": {
       "name": "Abha",
@@ -517,7 +517,7 @@
       "freeDays": [
         1
       ],
-      "maxMeditationPerWeek": 0,
+      "maxMeditationPerWeek": 1,
       "maxSatsangsPerWeek": 0,
       "maxMorningSatsangsPerWeek": 0,
       "maxYogaClassesPerWeek": 2,
@@ -557,6 +557,7 @@
       "maxMorningSatsangsPerWeek": 0,
       "maxYogaClassesPerWeek": 0,
       "maxOnnPerWeek": 1,
+      "preferredOnnDay": 6,
       "maxAnfaengerYogaPerWeek": 0,
       "isYogaTeacher": false,
       "canLeadSatsang": false,
@@ -630,14 +631,14 @@
       "nirmaya",
       "mounir",
       "hu",
-      "christopher"
+      "christopher",
+      "chandrashekara"
     ],
     "forbidden": [
       "karuna",
       "anjali",
       "abha",
       "narayani",
-      "chandrashekara",
       "suryani",
       "ulrich",
       "harishakti",
@@ -738,8 +739,18 @@
         "narayani"
       ]
     },
-    "fridayMittelstufeAnkommen": {
+    "fridayAnfaengerAnkommen": {
       "primary": "karuna"
+    },
+    "fridayMittelstufeAnkommen": {
+      "primary": "chandrashekara",
+      "fallbackWhenPrimaryUnavailable": "karuna"
+    },
+    "tuesdayAfternoonMittelstufe": {
+      "primary": "narayani"
+    },
+    "thursdayMorningMittelstufe": {
+      "primary": "abha"
     }
   },
   "pranayama": {

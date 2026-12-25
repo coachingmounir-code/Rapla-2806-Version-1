@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { goto, afterNavigate } from '$app/navigation';
+  import { appPath, routePath } from '$lib/paths';
+  import { SEMINAR_ROOMS } from '$lib/seminarData';
   import {
     getLocalTodayIso,
     getNextStartingSeminars,
@@ -45,7 +47,6 @@
     getNextStartingSeminars(todayIso, upcomingPreviewLimit, effectiveNordseeSeminars)
   );
 
-  let isUpcomingEightExpanded = $state(true);
   let showDeletedUpcomingPanel = $state(false);
   let lastDeletedUpcomingSem = $state<UpcomingSeminarItem | null>(null);
   let editingUpcomingSemId = $state<string | null>(null);
@@ -53,6 +54,7 @@
   let editUpcomingNichtZahlend = $state(0);
   let editUpcomingMaxTN = $state(10);
   let editUpcomingLeader = $state('');
+  let editUpcomingRoomId = $state('');
 
   function refreshUpcomingSeminarsState() {
     deletedUpcomingIds = getDeletedUpcomingSeminarIds();
@@ -79,6 +81,7 @@
     editUpcomingNichtZahlend = sem.extraStat ?? 0;
     editUpcomingMaxTN = sem.maxTN;
     editUpcomingLeader = sem.leader;
+    editUpcomingRoomId = sem.roomId || '';
   }
 
   function saveEditUpcomingCard(semId: string) {
@@ -86,7 +89,8 @@
       currentTN: Math.max(0, Number(editUpcomingZahlend) || 0),
       extraStat: Math.max(0, Number(editUpcomingNichtZahlend) || 0),
       maxTN: Math.max(0, Number(editUpcomingMaxTN) || 0),
-      leader: editUpcomingLeader.trim()
+      leader: editUpcomingLeader.trim(),
+      roomId: editUpcomingRoomId
     });
     editingUpcomingSemId = null;
     refreshUpcomingSeminarsState();
@@ -95,7 +99,6 @@
   function openPopup() {
     nowTick = Date.now();
     refreshUpcomingSeminarsState();
-    isUpcomingEightExpanded = true;
     isOpen = true;
   }
 
@@ -106,13 +109,13 @@
 
   function handleJumpToWeek(seminarStartIso: string) {
     closePopup();
-    if (page.url.pathname.startsWith('/schedule')) {
+    if (routePath(page.url.pathname).startsWith('/schedule')) {
       window.dispatchEvent(
         new CustomEvent('rapla-jump-seminar-week', { detail: { startDate: seminarStartIso } })
       );
     } else {
       suppressNextScheduleAutoOpen = true;
-      goto(`/schedule?jumpDate=${encodeURIComponent(seminarStartIso)}`);
+      goto(appPath(`/schedule?jumpDate=${encodeURIComponent(seminarStartIso)}`));
     }
   }
 
@@ -123,8 +126,8 @@
       return;
     }
 
-    const toPath = to.url.pathname;
-    const fromPath = from?.url?.pathname || '';
+    const toPath = routePath(to.url.pathname);
+    const fromPath = routePath(from?.url?.pathname || '');
     const toTab = to.url.searchParams.get('tab') || '';
     const fromTab = from?.url?.searchParams.get('tab') || '';
 
@@ -173,7 +176,6 @@
         <div class="u8-header">
           <div class="u8-header-left">
             <div class="u8-eyebrow-row">
-              <span class="u8-eyebrow-badge">🪷 NÄCHSTE {upcomingPreviewLimit} SEMINARE · VORSCHAU</span>
               <span class="u8-auto-rule-pill">⏱️ Auto-Wechsel spätestens 1 Tag nach Seminarbeginn</span>
               <span class="u8-auto-rule-pill">🗑️ Stornierte Seminare manuell löschbar (Nachrück-Automatik)</span>
             </div>
@@ -210,29 +212,13 @@
               </button>
             {/if}
             <a
-              href="/"
+              href={appPath('/')}
               class="u8-all-seminars-link"
               onclick={() => closePopup()}
               title="Alle kommenden Seminare anzeigen"
             >
               Alle kommenden Seminare →
             </a>
-            <button
-              type="button"
-              class="u8-collapse-btn"
-              onclick={() => (isUpcomingEightExpanded = !isUpcomingEightExpanded)}
-              aria-expanded={isUpcomingEightExpanded}
-            >
-              {isUpcomingEightExpanded ? '▲ Einklappen' : `▼ Alle ${nextEightSeminars.length} anzeigen`}
-            </button>
-            <button
-              type="button"
-              class="u8-popup-close-btn"
-              onclick={closePopup}
-              title="Pop-up-Fenster schließen"
-            >
-              ✕ Schließen
-            </button>
           </div>
         </div>
 
@@ -290,8 +276,7 @@
           </div>
         {/if}
 
-        {#if isUpcomingEightExpanded}
-          <div class="u8-cards-grid" class:u8-grid-six={upcomingPreviewLimit === 6}>
+        <div class="u8-cards-grid" class:u8-grid-six={upcomingPreviewLimit === 6}>
             {#each nextEightSeminars as sem, idx (sem.id)}
               {@const daysUntil = getDaysUntilSeminarStart(sem.startDate, todayIso)}
               {@const semKw = getIsoWeekNumberForRaplaDate(sem.startDate)}
@@ -323,7 +308,7 @@
                       type="button"
                       class="u8-card-icon-btn edit"
                       onclick={() => (editingUpcomingSemId === sem.id ? (editingUpcomingSemId = null) : openEditUpcomingCard(sem))}
-                      title="Anmeldezahlen (Zahlend / Nicht zahlend) oder Seminarleitung bearbeiten"
+                      title="Anmeldezahlen (Zahlend / Nicht zahlend), Seminarleitung oder Raum bearbeiten"
                     >
                       ✏️
                     </button>
@@ -364,6 +349,13 @@
                     </div>
                   {/if}
 
+                  {#if sem.roomName}
+                    <div class="u8-room-row" title="Zugewiesener Seminarraum (wird bei der Wochenplanung beachtet)">
+                      <span>🏛️</span>
+                      <span>{sem.roomName}</span>
+                    </div>
+                  {/if}
+
                   {#if editingUpcomingSemId === sem.id}
                     <div class="u8-inline-edit-box">
                       <div class="u8-inline-edit-grid">
@@ -383,6 +375,15 @@
                       <label class="u8-inline-leader-field">
                         <span>Seminarleitung</span>
                         <input type="text" placeholder="Name der Seminarleitung (leer = offen)" bind:value={editUpcomingLeader} />
+                      </label>
+                      <label class="u8-inline-leader-field">
+                        <span>Raum</span>
+                        <select bind:value={editUpcomingRoomId}>
+                          <option value="">-- Kein Raum festgelegt --</option>
+                          {#each SEMINAR_ROOMS as rm (rm.id)}
+                            <option value={rm.id}>{rm.icon} {rm.name}</option>
+                          {/each}
+                        </select>
                       </label>
                       <div class="u8-inline-edit-actions">
                         <button type="button" class="u8-save-edit-btn" onclick={() => saveEditUpcomingCard(sem.id)}>
@@ -418,13 +419,9 @@
                 </div>
               </article>
             {/each}
-          </div>
-        {/if}
+        </div>
 
         <div class="u8-popup-footer">
-          <span class="u8-popup-footer-hint">
-            💡 Erinnerung an die kommenden {upcomingPreviewLimit} Seminare in der Admin-Ansicht
-          </span>
           <button type="button" class="u8-popup-footer-close-btn" onclick={closePopup}>
             ✓ Gesehen & Pop-up schließen
           </button>
@@ -511,21 +508,6 @@
     gap: 0.5rem;
   }
 
-  .u8-eyebrow-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    background: linear-gradient(135deg, #960040, #be123c);
-    color: #ffffff;
-    font-size: 0.68rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    padding: 0.2rem 0.6rem;
-    border-radius: 999px;
-    text-transform: uppercase;
-    box-shadow: 0 2px 5px rgba(150, 0, 64, 0.22);
-  }
-
   .u8-auto-rule-pill {
     display: inline-flex;
     align-items: center;
@@ -572,48 +554,6 @@
     background: #960040;
     color: #ffffff;
     border-color: #960040;
-  }
-
-  .u8-collapse-btn {
-    background: rgba(255, 255, 255, 0.9);
-    border: 1px solid #cbd5e1;
-    color: #334155;
-    font-family: inherit;
-    font-size: 0.76rem;
-    font-weight: 700;
-    padding: 0.38rem 0.7rem;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-  }
-
-  .u8-collapse-btn:hover {
-    background: #ffffff;
-    border-color: #94a3b8;
-    color: #0f172a;
-  }
-
-  .u8-popup-close-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    background: #960040;
-    border: 1px solid #960040;
-    color: #ffffff;
-    font-family: inherit;
-    font-size: 0.8rem;
-    font-weight: 800;
-    padding: 0.42rem 0.85rem;
-    border-radius: 8px;
-    cursor: pointer;
-    box-shadow: 0 2px 8px rgba(150, 0, 64, 0.25);
-    transition: all 0.18s ease;
-  }
-
-  .u8-popup-close-btn:hover {
-    background: #7a0034;
-    border-color: #7a0034;
-    transform: translateY(-1px);
   }
 
   .u8-cards-grid {
@@ -855,7 +795,8 @@
   }
 
   .u8-inline-edit-grid input,
-  .u8-inline-leader-field input {
+  .u8-inline-leader-field input,
+  .u8-inline-leader-field select {
     padding: 0.24rem 0.4rem;
     border: 1px solid #cbd5e1;
     border-radius: 5px;
@@ -864,6 +805,20 @@
     font-weight: 700;
     color: #0f172a;
     background: #ffffff;
+  }
+
+  .u8-room-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    width: fit-content;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+    font-size: 0.72rem;
+    font-weight: 800;
   }
 
   .u8-inline-edit-actions {
@@ -1135,15 +1090,9 @@
     border-top: 1px solid rgba(245, 158, 11, 0.35);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     flex-wrap: wrap;
     gap: 0.75rem;
-  }
-
-  .u8-popup-footer-hint {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: #92400e;
   }
 
   .u8-popup-footer-close-btn {

@@ -2,15 +2,19 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import fs from 'fs';
 import path from 'path';
+import { env } from '$env/dynamic/private';
 
+const dataDir = (env.RAPLA_DATA_DIR || process.env.RAPLA_DATA_DIR || '').trim();
 const path1 = path.resolve('src/lib/data/sevakas_wishes.json');
 const path2 = path.resolve('rapla-frontend/src/lib/data/sevakas_wishes.json');
-const FILE_PATH = fs.existsSync(path2) ? path2 : path1;
+const BUNDLED_FILE_PATH = fs.existsSync(path2) ? path2 : path1;
+const FILE_PATH = dataDir ? path.join(dataDir, 'sevakas_wishes.json') : BUNDLED_FILE_PATH;
 
 export const GET: RequestHandler = async () => {
   try {
-    if (fs.existsSync(FILE_PATH)) {
-      const data = fs.readFileSync(FILE_PATH, 'utf-8');
+    const readPath = fs.existsSync(FILE_PATH) ? FILE_PATH : BUNDLED_FILE_PATH;
+    if (fs.existsSync(readPath)) {
+      const data = fs.readFileSync(readPath, 'utf-8');
       return json(JSON.parse(data), {
         headers: {
           'Cache-Control': 'no-cache, no-store, must-revalidate',

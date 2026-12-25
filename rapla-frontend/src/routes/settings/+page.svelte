@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { getStoredUserRole } from '$lib/authRole';
+  import { appPath } from '$lib/paths';
   import {
     getWhatsAppGatewayConfig,
     saveWhatsAppGatewayConfig,
@@ -37,7 +38,7 @@
     const storedRole = getStoredUserRole();
     if (storedRole) userRole = storedRole;
     if (storedRole !== 'admin' && storedRole !== 'viewer') {
-      goto('/wochenplan');
+      goto(appPath('/wochenplan'));
     }
 
     const cfg = getWhatsAppGatewayConfig();
@@ -119,7 +120,7 @@
     successMessage = '';
 
     try {
-      const response = await fetch('/api/auth', {
+      const response = await fetch(appPath('/api/auth'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

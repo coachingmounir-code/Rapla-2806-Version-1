@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getStoredUserRole } from '$lib/authRole';
+  import { appPath } from '$lib/paths';
   import { db, doesAbsenceMatchTeacher, type Teacher } from '$lib/db';
   import { EXCEL_ABSENCES, EXCEL_ABSENCES_STAND } from '$lib/excel_absences';
 
@@ -155,10 +156,8 @@
     return getGeneralFreeDays(teacher);
   }
 
-  function isPausedFromTeam(teacher: Teacher): boolean {
-    const id = (teacher.id || '').toLowerCase();
-    const name = (teacher.name || '').toLowerCase().trim();
-    return id === 'teacher-gen-teresa-allgaeu' || name.includes('teresa');
+  function isPausedFromTeam(_teacher: Teacher): boolean {
+    return false;
   }
 
   function isRegularFreeDay(teacher: Teacher, day: number): boolean {
@@ -435,7 +434,7 @@
 
   function saveToStorage() {
     db.saveSevafrei(sevafreiList);
-    fetch('/api/sevafrei', {
+    fetch(appPath('/api/sevafrei'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sevafreiList)

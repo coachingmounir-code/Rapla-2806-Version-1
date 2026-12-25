@@ -63,6 +63,31 @@ export function getLocalDateForDay(weekCode: string, dayOfWeek: number, isEndFri
   return `${yyyy}-${mm}-${dd}`;
 }
 
+export function getLocalDateForDayIndex(weekCode: string, dayIndex: number): string {
+  const [yearStr, weekStr] = weekCode.split('-W');
+  const year = parseInt(yearStr, 10);
+  const week = parseInt(weekStr, 10);
+
+  const jan4 = new Date(year, 0, 4);
+  const daysToMonday = jan4.getDay() === 0 ? 6 : jan4.getDay() - 1;
+  const mondayOfW1 = new Date(jan4.getTime());
+  mondayOfW1.setDate(jan4.getDate() - daysToMonday);
+
+  const targetMonday = new Date(mondayOfW1.getTime());
+  targetMonday.setDate(mondayOfW1.getDate() + (week - 1) * 7);
+
+  const targetFriday = new Date(targetMonday.getTime());
+  targetFriday.setDate(targetMonday.getDate() - 3);
+
+  const targetDate = new Date(targetFriday.getTime());
+  targetDate.setDate(targetFriday.getDate() + dayIndex);
+
+  const yyyy = targetDate.getFullYear();
+  const mm = (targetDate.getMonth() + 1).toString().padStart(2, '0');
+  const dd = targetDate.getDate().toString().padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export function getDayName(day: number): string {
   const dayNames = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
   return dayNames[day] || '';
@@ -253,7 +278,7 @@ export function validateAssignment(
         });
       }
     }
-  } else if (targetWeekCode && (teacher.stayStartDate || teacher.stayEndDate)) {
+  } else if (targetWeekCode && teacher.roleType !== 'sevaka' && (teacher.stayStartDate || teacher.stayEndDate)) {
     const courseDate = getLocalDateForDay(targetWeekCode, course.dayOfWeek);
     if (teacher.stayStartDate && courseDate < teacher.stayStartDate) {
       conflicts.push({
@@ -276,12 +301,14 @@ export function validateAssignment(
     });
   }
 
-  // Teresa bis auf weiteres nicht einplanen
+  // Teresa: Kann aktuell einmal wöchentlich für das Om Namo Narayanaya eingeteilt werden; ansonsten für nichts
   if (teacherNameLower.includes('teresa')) {
-    conflicts.push({
-      type: 'hard',
-      message: `${teacher.name} ist bis auf weiteres komplett herausgenommen und darf für keine Stunden oder Dienste eingeteilt werden.`
-    });
+    if (!isOnnForSevaka) {
+      conflicts.push({
+        type: 'hard',
+        message: `${teacher.name} kann aktuell ausschließlich einmal wöchentlich für das Om Namo Narayanaya eingeteilt werden (nicht für andere Stunden oder Dienste).`
+      });
+    }
   }
 
   // Harishakti, Ulrich und Adam sind nicht mehr Teil des Teams und können nicht mehr unterrichten
@@ -311,6 +338,34 @@ export function validateAssignment(
         type: 'hard',
         message: `${teacher.name} ist nicht für das Leiten von Satsangs eingetragen.`
       });
+    }
+  }
+
+  // KW 1 / 2027-01-02..08 Spezialregeln für Dirk Roth und Monika Adele Camara
+  if (teacherNameLower.includes('dirk roth')) {
+    if (!isYogaClassForSevaka) {
+      conflicts.push({
+        type: 'hard',
+        message: `Dirk Roth ist vom 02.01. bis 08.01.2027 ausschließlich für täglich eine Yogastunde vorgesehen.`
+      });
+    }
+  }
+  if (teacherNameLower.includes('camara')) {
+    const isCamaraJan2027Window =
+      targetWeekCode === '2027-W01' ||
+      (teacher.stayStartDate === '2027-01-03' && teacher.stayEndDate === '2027-01-07');
+    if (isCamaraJan2027Window) {
+      if (!isYogaClassForSevaka) {
+        conflicts.push({
+          type: 'hard',
+          message: `${teacher.name} ist vom 03.01. bis 07.01.2027 ausschließlich für Yogastunden (Anfänger, Rücken- oder yogatherapeutische Stunden) vorgesehen.`
+        });
+      } else if (courseNameLower.includes('mittelstufe')) {
+        conflicts.push({
+          type: 'hard',
+          message: `${teacher.name} unterrichtet keine Mittelstufen-Yogastunden – bitte nur für Anfänger-, Rücken- oder yogatherapeutische Stunden einteilen.`
+        });
+      }
     }
   }
 
@@ -706,7 +761,9 @@ export function validateAssignment(
     if (course.startTime === '20:00') {
       if ([3, 4, 5, 6, 0].includes(course.dayOfWeek)) {
         const primary = wochenplanRules.satsang.evening.wedSun.primary;
-        const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences);
+        const hasPrimaryYla = targetWeekCode ? !!getYlaConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+        const hasPrimarySem = targetWeekCode ? !!getSeminarConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+        const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences) || hasPrimaryYla || hasPrimarySem;
         if (!teacherNameLower.includes(primary)) {
           if (!isPrimaryAbsent) {
             conflicts.push({
@@ -728,7 +785,9 @@ export function validateAssignment(
 
       if (course.dayOfWeek === 1) {
         const primary = wochenplanRules.satsang.evening.mon.primary;
-        const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences);
+        const hasPrimaryYla = targetWeekCode ? !!getYlaConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+        const hasPrimarySem = targetWeekCode ? !!getSeminarConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+        const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences) || hasPrimaryYla || hasPrimarySem;
         if (!teacherNameLower.includes(primary)) {
           if (!isPrimaryAbsent) {
             conflicts.push({
@@ -792,12 +851,93 @@ export function validateAssignment(
     }
   }
 
-  // 7. Mittelstufe Ankommensstunde rules
-  const isMittelstufeAnkommen = (course.dayOfWeek === 5 || course.dayOfWeek === 0) &&
-                                course.startTime === '16:30' &&
-                                courseNameLower.includes('mittelstufe');
-  if (isMittelstufeAnkommen) {
-    const primary = wochenplanRules.yoga.fridayMittelstufeAnkommen.primary;
+  // Helper: Prüft, ob Chandrashekara für die Freitag 16:30 Mittelstufe Ankommensstunde verfügbar ist
+  const isChandrashekaraAvailableForFridayMittelstufe = (
+    fridayCourse: Course,
+    coursesList: Course[]
+  ): boolean => {
+    const chandraAbsent = isTeacherAbsent('chandrashekara', 5, targetWeekCode, absences);
+    if (chandraAbsent) return false;
+    const chandraYla = targetWeekCode
+      ? !!getYlaConflictForTeacher('chandrashekara', 5, fridayCourse.startTime, fridayCourse.endTime, targetWeekCode, 'Mittelstufe Ankommensstunde')
+      : false;
+    const chandraSem = targetWeekCode
+      ? !!getSeminarConflictForTeacher('chandrashekara', 5, fridayCourse.startTime, fridayCourse.endTime, targetWeekCode, 'Mittelstufe Ankommensstunde')
+      : false;
+    if (chandraYla || chandraSem) return false;
+
+    const chandraTeacher = teachers?.find(
+      t => findRuleTeacherKey(t.name) === 'chandrashekara' || t.name.toLowerCase().includes('chandrashekara')
+    );
+    if (chandraTeacher) {
+      const otherChandraCourses = coursesList.filter(
+        c =>
+          c.teacherId === chandraTeacher.id &&
+          !(c.dayOfWeek === 5 && c.startTime === '16:30' && c.name.toLowerCase().includes('mittelstufe'))
+      );
+      const hasParallelOnFriday = otherChandraCourses.some(
+        c => c.dayOfWeek === 5 && isOverlapping(c.startTime, c.endTime, fridayCourse.startTime, fridayCourse.endTime)
+      );
+      if (hasParallelOnFriday) return false;
+      const hasOtherFridayYoga = otherChandraCourses.some(c => {
+        if (c.dayOfWeek !== 5) return false;
+        const cn = c.name.toLowerCase();
+        const cs = c.style.toLowerCase();
+        return !cn.includes('meditation') && !cn.includes('satsang') && !cn.includes('om namo') && !cn.includes('narayanaya') && !cs.includes('entspannung') && !cn.includes('spaziergang') && !cs.includes('sonstiges') && !cn.includes('hausführung') && !cn.includes('pranayama');
+      });
+      if (hasOtherFridayYoga) return false;
+    }
+    return true;
+  };
+
+  // 7. Freitag & Sonntag 16:30 Ankommensstunden-Regeln:
+  // - Freitag 16:30: Karuna ist fest für die Anfänger Ankommensstunde hinterlegt,
+  //   AUSSER Chandrashekara steht nicht für die Mittelstufe zur Verfügung (er gibt nur Mittelstufen) -> dann übernimmt Karuna die Mittelstufe.
+  // - Sonntag 16:30: Karuna leitet die Mittelstufe Ankommensstunde (Backups: Anjali -> Narayani).
+  const isFridayAnfaengerAnkommen =
+    course.dayOfWeek === 5 &&
+    course.startTime === '16:30' &&
+    courseNameLower.includes('anfänger');
+  if (isFridayAnfaengerAnkommen) {
+    const chandraAvail = isChandrashekaraAvailableForFridayMittelstufe(course, allCourses);
+    const primary = (wochenplanRules.yoga as any).fridayAnfaengerAnkommen?.primary || 'karuna';
+    const hasPrimaryYla = targetWeekCode ? !!getYlaConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+    const hasPrimarySem = targetWeekCode ? !!getSeminarConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+    const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences) || hasPrimaryYla || hasPrimarySem;
+    if (chandraAvail && !isPrimaryAbsent && !teacherNameLower.includes(primary)) {
+      conflicts.push({
+        type: 'soft',
+        message: `${primary.toUpperCase()} ist freitags um 16:30 Uhr fest für die Anfänger Ankommensstunde vorgesehen (da Chandrashekara für die Mittelstufe verfügbar ist).`
+      });
+    }
+  }
+
+  const isFridayMittelstufeAnkommen =
+    course.dayOfWeek === 5 &&
+    course.startTime === '16:30' &&
+    courseNameLower.includes('mittelstufe');
+  if (isFridayMittelstufeAnkommen) {
+    const chandraAvail = isChandrashekaraAvailableForFridayMittelstufe(course, allCourses);
+    if (!chandraAvail) {
+      const fallbackPrimary = (wochenplanRules.yoga as any).fridayMittelstufeAnkommen?.fallbackWhenPrimaryUnavailable || 'karuna';
+      const hasFallbackYla = targetWeekCode ? !!getYlaConflictForTeacher(fallbackPrimary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+      const hasFallbackSem = targetWeekCode ? !!getSeminarConflictForTeacher(fallbackPrimary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+      const isFallbackAbsent = isTeacherAbsent(fallbackPrimary, course.dayOfWeek, targetWeekCode, absences) || hasFallbackYla || hasFallbackSem;
+      if (!isFallbackAbsent && !teacherNameLower.includes(fallbackPrimary)) {
+        conflicts.push({
+          type: 'hard',
+          message: `Da Chandrashekara freitags um 16:30 Uhr nicht für die Mittelstufe verfügbar ist, muss ${fallbackPrimary.toUpperCase()} die Mittelstufe Ankommensstunde leiten.`
+        });
+      }
+    }
+  }
+
+  const isSundayMittelstufeAnkommen =
+    course.dayOfWeek === 0 &&
+    course.startTime === '16:30' &&
+    courseNameLower.includes('mittelstufe');
+  if (isSundayMittelstufeAnkommen) {
+    const primary = wochenplanRules.yoga.sundayMittelstufeAnkommen.primary;
     const hasPrimaryYla = targetWeekCode ? !!getYlaConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
     const hasPrimarySem = targetWeekCode ? !!getSeminarConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
     const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences) || hasPrimaryYla || hasPrimarySem;
@@ -805,10 +945,10 @@ export function validateAssignment(
       if (!teacherNameLower.includes(primary)) {
         conflicts.push({
           type: 'hard',
-          message: `${primary.toUpperCase()} muss die Mittelstufe Ankommensstunde leiten, da sie laut sevafrei-Kalender verfügbar ist.`
+          message: `${primary.toUpperCase()} muss die Mittelstufe Ankommensstunde am Sonntag leiten, da sie laut sevafrei-Kalender verfügbar ist.`
         });
       }
-    } else if (course.dayOfWeek === 0) {
+    } else {
       const backups = wochenplanRules.yoga.sundayMittelstufeAnkommen.backups;
       let assignedBackup = null;
       for (const backupName of backups) {
@@ -881,7 +1021,9 @@ export function validateAssignment(
                                        courseNameLower.includes('mittelstufe');
   if (isSaturdayMorningMittelstufe) {
     const primary = (wochenplanRules.yoga as any).saturdayMorningMittelstufe?.primary || 'karuna';
-    const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences);
+    const hasPrimaryYla = targetWeekCode ? !!getYlaConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+    const hasPrimarySem = targetWeekCode ? !!getSeminarConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+    const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences) || hasPrimaryYla || hasPrimarySem;
     if (!isPrimaryAbsent) {
       if (!teacherNameLower.includes(primary)) {
         conflicts.push({
@@ -898,7 +1040,9 @@ export function validateAssignment(
                                     courseNameLower.includes('anfänger');
   if (isTuesdayMorningAnfaenger) {
     const primary = (wochenplanRules.yoga as any).tuesdayMorningAnfaenger?.primary || 'karuna';
-    const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences);
+    const hasPrimaryYla = targetWeekCode ? !!getYlaConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+    const hasPrimarySem = targetWeekCode ? !!getSeminarConflictForTeacher(primary, course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name) : false;
+    const isPrimaryAbsent = isTeacherAbsent(primary, course.dayOfWeek, targetWeekCode, absences) || hasPrimaryYla || hasPrimarySem;
     if (!isPrimaryAbsent) {
       if (!teacherNameLower.includes(primary)) {
         conflicts.push({
@@ -1019,13 +1163,18 @@ export function validateAssignment(
         type: 'hard',
         message: `Für die Entspannungsangebote um 21:10 Uhr dürfen ausschließlich ${allowedEntspannung.join(', ').toUpperCase()} eingeteilt werden.`
       });
-    } else if (course.dayOfWeek === 1 && !teacherNameLower.includes('pranava')) {
-      conflicts.push({
-        type: 'hard',
-        message: `Das Entspannungsangebot (Klangreise) am Montagabend um 21:10 Uhr wird von Pranava geleitet.`
-      });
+    } else if (course.dayOfWeek === 1) {
+      const isPranavaBlocked = isTeacherAbsent('pranava', 1, targetWeekCode, absences) ||
+        (targetWeekCode ? !!getSeminarConflictForTeacher('pranava', 1, course.startTime, course.endTime, targetWeekCode, course.name) : false);
+      if (!isPranavaBlocked && !teacherNameLower.includes('pranava')) {
+        conflicts.push({
+          type: 'hard',
+          message: `Das Entspannungsangebot (Klangreise) am Montagabend um 21:10 Uhr wird von Pranava geleitet.`
+        });
+      }
     } else if (course.dayOfWeek === 3) {
-      const isHuAbsent = isTeacherAbsent('hu', 3, targetWeekCode, absences);
+      const isHuAbsent = isTeacherAbsent('hu', 3, targetWeekCode, absences) ||
+        (targetWeekCode ? !!getSeminarConflictForTeacher('hu', 3, course.startTime, course.endTime, targetWeekCode, course.name) : false);
       if (!isHuAbsent && !teacherNameLower.includes('hu')) {
         conflicts.push({
           type: 'hard',
@@ -1037,11 +1186,15 @@ export function validateAssignment(
           message: `Wenn Hu am Mittwochabend nicht zur Verfügung steht, wird stattdessen ein Entspannungsangebot von burnie angeboten.`
         });
       }
-    } else if (course.dayOfWeek === 4 && !teacherNameLower.includes('burnie')) {
-      conflicts.push({
-        type: 'hard',
-        message: `Das Entspannungsangebot am Donnerstagabend um 21:10 Uhr (Pezibälle / Yoganidra) wird von burnie geleitet.`
-      });
+    } else if (course.dayOfWeek === 4) {
+      const isBurnieBlocked = isTeacherAbsent('burnie', 4, targetWeekCode, absences) ||
+        (targetWeekCode ? !!getSeminarConflictForTeacher('burnie', 4, course.startTime, course.endTime, targetWeekCode, course.name) : false);
+      if (!isBurnieBlocked && !teacherNameLower.includes('burnie')) {
+        conflicts.push({
+          type: 'hard',
+          message: `Das Entspannungsangebot am Donnerstagabend um 21:10 Uhr (Pezibälle / Yoganidra) wird von burnie geleitet.`
+        });
+      }
     }
   }
 
@@ -1147,9 +1300,15 @@ export function validateAssignment(
   }
 
   if (teacher.rules.maxYogaClassesPerWeek !== undefined && teacher.rules.maxYogaClassesPerWeek !== null && isYogaClassForSevaka && counts.yogaCount > teacher.rules.maxYogaClassesPerWeek) {
+    const allowsFourAsFallback =
+      (teacherNameLower.includes('burnie') || teacherNameLower.includes('abha') || teacherNameLower.includes('narayani')) &&
+      teacher.rules.maxYogaClassesPerWeek === 3 &&
+      counts.yogaCount === 4;
     conflicts.push({
-      type: 'hard',
-      message: `${teacher.name} darf für maximal ${teacher.rules.maxYogaClassesPerWeek} Yogastunden wöchentlich eingeteilt werden.`
+      type: allowsFourAsFallback ? 'soft' : 'hard',
+      message: allowsFourAsFallback
+        ? `${teacher.name} hat 4 Yogastunden (ideal: 3, bis zu 4 sind bei Engpass laut Regeln erlaubt).`
+        : `${teacher.name} darf für maximal ${teacher.rules.maxYogaClassesPerWeek} Yogastunden wöchentlich eingeteilt werden.`
     });
   }
 
@@ -1358,13 +1517,16 @@ export function runAiPlanning(
   const logs: string[] = [];
   logs.push('Starte automatischen KI-Planungsalgorithmus...');
   
-  // Only plan with Sevakas (Kernteam) and prioritized Karma Yogis (Tanja, Swantje, Gopala)
-  const yogaTeachers = teachers.filter(t => 
-    (t.roleType === 'sevaka' || t.name === 'Tanja' || t.name === 'Swantje' || t.name === 'Gopala') &&
-    !t.name.toLowerCase().includes('harishakti') &&
-    !t.name.toLowerCase().includes('ulrich') &&
-    !t.name.toLowerCase().includes('adam')
-  );
+  // Only plan with Sevakas (Kernteam), prioritized Karma Yogis (Tanja, Swantje, Gopala),
+  // and scheduled guest teachers for KW 1 / KW 2 2027 (Dirk Roth 02.01.–08.01., Monika Adele Camara 03.01.–07.01.)
+  const yogaTeachers = teachers.filter(t => {
+    const nl = (t.name || '').toLowerCase();
+    if (nl.includes('harishakti') || nl.includes('ulrich') || nl.includes('adam')) return false;
+    if (t.roleType === 'sevaka' || t.name === 'Tanja' || t.name === 'Swantje' || t.name === 'Gopala') return true;
+    if ((targetWeekCode === '2027-W01' || targetWeekCode === '2027-W02') && nl.includes('dirk roth')) return true;
+    if (targetWeekCode === '2027-W01' && nl.includes('camara')) return true;
+    return false;
+  });
   logs.push(`Berücksichtige ${yogaTeachers.length} Sevakas/Priorisierte Lehrer für die KI-Vorplanung.`);
   
   // Clone courses to avoid modifying original array until approved
@@ -1385,6 +1547,38 @@ export function runAiPlanning(
     });
   }
   
+  // Helper für autoPlanWeek: Prüft, ob Chandrashekara am Freitag um 16:30 Uhr für die Mittelstufe Ankommensstunde verfügbar ist
+  const isChandraAvailableForFriday1630 = (): boolean => {
+    if (isTeacherAbsent('chandrashekara', 5, targetWeekCode, absences)) return false;
+    if (targetWeekCode && getYlaConflictForTeacher('chandrashekara', 5, '16:30', '18:00', targetWeekCode, 'Mittelstufe Ankommensstunde')) return false;
+    if (targetWeekCode && getSeminarConflictForTeacher('chandrashekara', 5, '16:30', '18:00', targetWeekCode, 'Mittelstufe Ankommensstunde')) return false;
+    const chandraTeacher = teachers.find(
+      t => findRuleTeacherKey(t.name) === 'chandrashekara' || t.name.toLowerCase().includes('chandrashekara')
+    );
+    if (!chandraTeacher) return false;
+    const otherChandraFriday = workingCourses.filter(
+      wc =>
+        wc.teacherId === chandraTeacher.id &&
+        wc.dayOfWeek === 5 &&
+        !(wc.startTime === '16:30' && wc.name.toLowerCase().includes('mittelstufe'))
+    );
+    if (otherChandraFriday.some(wc => isOverlapping(wc.startTime, wc.endTime, '16:30', '18:00'))) return false;
+    if (
+      otherChandraFriday.some(wc => {
+        const cn = wc.name.toLowerCase();
+        const cs = wc.style.toLowerCase();
+        return !cn.includes('meditation') && !cn.includes('satsang') && !cn.includes('om namo') && !cn.includes('narayanaya') && !cs.includes('entspannung') && !cn.includes('spaziergang') && !cs.includes('sonstiges') && !cn.includes('hausführung') && !cn.includes('pranayama');
+      })
+    ) {
+      return false;
+    }
+    return true;
+  };
+  const chandraAvailableForFridayMittel = isChandraAvailableForFriday1630();
+  const hasFridayMittelstufeSlot = workingCourses.some(
+    wc => wc.dayOfWeek === 5 && wc.startTime === '16:30' && wc.name.toLowerCase().includes('mittelstufe')
+  );
+
   // Find which courses need planning: either unassigned, marked for AI planning, targeted by customConstraints, or having an active absence (sevafrei/urlaub) for their pre-assigned teacher
   const coursesToPlan = workingCourses.filter(c => {
     // Schulungen, Buffet slots, and Tag der offenen Tür manual slots do not need automatic AI teacher assignment
@@ -1405,6 +1599,23 @@ export function runAiPlanning(
         ? teachers.find(t => t.id === teacherIdToCheck) 
         : (c.agreedTeacherName ? teachers.find(t => t.name.toLowerCase().trim() === c.agreedTeacherName?.toLowerCase().trim()) : null);
 
+      // Spezialregel Freitag 16:30 Anfänger Ankommensstunde (Karuna):
+      // Wenn Chandrashekara nicht für die parallele Mittelstufe am Freitag 16:30 verfügbar ist,
+      // wechselt Karuna auf die Mittelstufe Ankommensstunde und die Anfängerstunde wird neu verplant.
+      if (
+        teacherToCheck &&
+        teacherToCheck.name.toLowerCase().includes('karuna') &&
+        c.dayOfWeek === 5 &&
+        c.startTime === '16:30' &&
+        c.name.toLowerCase().includes('anfänger') &&
+        hasFridayMittelstufeSlot &&
+        !chandraAvailableForFridayMittel &&
+        !isTeacherAbsent('karuna', 5, targetWeekCode, absences)
+      ) {
+        logs.push(`[Ausnahme Fr 16:30] Chandrashekara steht für die Mittelstufe nicht zur Verfügung – Karuna wechselt auf die Mittelstufe Ankommensstunde, "${c.name}" wird für eine andere Lehrkraft verplant.`);
+        return true;
+      }
+
       if (teacherToCheck) {
         const isAbsent = isTeacherAbsent(teacherToCheck.name, c.dayOfWeek, targetWeekCode, absences);
         const absence = getAbsenceDetails(teacherToCheck.name, c.dayOfWeek, targetWeekCode, absences);
@@ -1419,8 +1630,10 @@ export function runAiPlanning(
         const hasHardConflict = isAbsent || blockingHardConflicts.length > 0;
 
         if (hasHardConflict) {
-          const reason = absence ? `${absence.type}${absence.note ? ` (${absence.note})` : ''}` : 'Abwesenheit / Konflikt';
-          logs.push(`[Feste Vereinbarung neu verplanen] "${c.name}" am ${getDayName(c.dayOfWeek)} (${c.startTime}): Ist zwar fest vereinbart für ${teacherToCheck.name}, muss aber neu verplant werden, da ${teacherToCheck.name} laut Seva-Frei-Kalender abwesend ist (${reason}). Der Seva-Frei-Kalender hat allerhöchste Priorität!`);
+          const reason = absence
+            ? `${absence.type}${absence.note ? ` (${absence.note})` : ''}`
+            : (blockingHardConflicts[0]?.message || 'Abwesenheit / Konflikt');
+          logs.push(`[Feste Vereinbarung neu verplanen] "${c.name}" am ${getDayName(c.dayOfWeek)} (${c.startTime}): Ist zwar fest vereinbart für ${teacherToCheck.name}, muss aber neu verplant werden (${reason}).`);
           return true; // Must be replanned by AI!
         } else if (c.teacherId === teacherToCheck.id) {
           logs.push(`[Feste Vereinbarung] "${c.name}" am ${getDayName(c.dayOfWeek)} (${c.startTime}) bleibt für ${teacherToCheck.name} fest reserviert.`);
@@ -1504,9 +1717,12 @@ export function runAiPlanning(
   const raplaDayOrder: Record<number, number> = { 5: 0, 6: 1, 0: 2, 1: 3, 2: 4, 3: 5, 4: 6 };
   const getCoursePlanPriority = (c: Course): number => {
     const cn = c.name.toLowerCase();
+    // Spezialfall Freitag 16:30: Wenn Chandrashekara nicht verfügbar ist, Mittelstufe vor Anfänger planen (damit Karuna die Mittelstufe übernimmt)
+    if (c.dayOfWeek === 5 && c.startTime === '16:30' && cn.includes('mittelstufe') && !chandraAvailableForFridayMittel) return 0;
     if (c.isFixedAgreement) return 0;
-    if ((c.dayOfWeek === 5 || c.dayOfWeek === 0) && c.startTime === '16:30' && cn.includes('mittelstufe')) return 1;
+    if ((c.dayOfWeek === 5 || c.dayOfWeek === 0) && c.startTime === '16:30' && (cn.includes('mittelstufe') || cn.includes('anfänger'))) return 1;
     if ((c.dayOfWeek === 6 && c.startTime === '09:15' && cn.includes('mittelstufe')) || (c.dayOfWeek === 2 && c.startTime === '09:15' && cn.includes('anfänger'))) return 1;
+    if (c.dayOfWeek === 4 && c.startTime === '09:15' && cn.includes('mittelstufe')) return 1; // Abha Donnerstag 09:15 Mittelstufe
     if (c.dayOfWeek === 4 && c.startTime === '16:15' && cn.includes('mittelstufe')) return 1; // Anjali Donnerstag 16:15 Mantrayogastunde
     if ((c.dayOfWeek === 2 && c.startTime === '16:15' && cn.includes('mittelstufe')) || (c.dayOfWeek === 3 && c.startTime === '09:15' && cn.includes('mittelstufe'))) return 1; // Narayani feste Mittelstufen
     if ([6, 1].includes(c.dayOfWeek) && c.startTime === '09:15' && cn.includes('anfänger')) return 1; // Nirmaya 09:15 Anfänger-Slots (Sa, Mo)
@@ -1636,7 +1852,14 @@ export function runAiPlanning(
       if (course.isFixedAgreement) {
         const isAgreedTeacher = (course.agreedTeacherId && course.agreedTeacherId === teacher.id) ||
                                 (course.agreedTeacherName && teacher.name.toLowerCase().trim() === course.agreedTeacherName.toLowerCase().trim());
-        if (isAgreedTeacher) {
+        const isKarunaFridayAnfaengerOverride =
+          course.dayOfWeek === 5 &&
+          course.startTime === '16:30' &&
+          course.name.toLowerCase().includes('anfänger') &&
+          teacherNameLower.includes('karuna') &&
+          hasFridayMittelstufeSlot &&
+          !chandraAvailableForFridayMittel;
+        if (isAgreedTeacher && !isKarunaFridayAnfaengerOverride) {
           score += 200000; // Strongest priority to assign agreed teacher if available
         }
       }
@@ -1657,6 +1880,27 @@ export function runAiPlanning(
           score += 40000; // Prioritize Tanja for afternoon classes
         } else {
           score -= 40000;
+        }
+      }
+
+      // KW 1 / KW 2 (2027): Dirk Roth (02.01.–08.01., täglich eine Yogastunde) & Monika Adele Camara (03.01.–07.01., Anfänger/Rücken/Yogatherapie)
+      const courseDateIso = targetWeekCode ? getLocalDateForDay(targetWeekCode, course.dayOfWeek) : '';
+      const isYogaSlotForGuests =
+        !course.name.toLowerCase().includes('meditation') &&
+        !course.name.toLowerCase().includes('satsang') &&
+        !course.name.toLowerCase().includes('om namo') &&
+        !course.name.toLowerCase().includes('narayanaya') &&
+        !course.name.toLowerCase().includes('pranayama') &&
+        !course.style.toLowerCase().includes('entspannung') &&
+        !course.name.toLowerCase().includes('spaziergang') &&
+        !course.name.toLowerCase().includes('hausführung');
+      if (teacherNameLower.includes('dirk roth') && isYogaSlotForGuests && courseDateIso >= '2027-01-02' && courseDateIso <= '2027-01-08') {
+        score += 18000; // Bevorzugt für täglich eine Yogastunde vom 02.01. bis 08.01.2027 (respektiert feste Vereinbarungen & manuelle Slots)
+      }
+      if (teacherNameLower.includes('camara') && isYogaSlotForGuests && !course.name.toLowerCase().includes('mittelstufe') && courseDateIso >= '2027-01-03' && courseDateIso <= '2027-01-07') {
+        score += 14000; // Bevorzugt für Anfänger-, Rücken- und yogatherapeutische Stunden vom 03.01. bis 07.01.2027
+        if (course.name.toLowerCase().includes('rücken') || course.name.toLowerCase().includes('therap')) {
+          score += 2000;
         }
       }
       
@@ -1729,6 +1973,13 @@ export function runAiPlanning(
         }
       }
 
+      // Abha: Donnerstag 09:15 Uhr Mittelstufe (fest vereinbart)
+      if (course.dayOfWeek === 4 && course.startTime === '09:15' && course.name.toLowerCase().includes('mittelstufe')) {
+        if (teacherNameLower.includes('abha')) {
+          score += 10000;
+        }
+      }
+
       // Anjali: Donnerstag 16:15 Uhr Mittelstufe Mantrayogastunde
       if (course.dayOfWeek === 4 && course.startTime === '16:15' && course.name.toLowerCase().includes('mittelstufe')) {
         if (teacherNameLower.includes('anjali')) {
@@ -1760,15 +2011,31 @@ export function runAiPlanning(
         }
       }
 
-      // Rule 6 & 7: Friday and Sunday 16:30 Mittelstufe Ankommensstunde from compiled rules
-      const isMittelstufeAnkommen = (course.dayOfWeek === 5 || course.dayOfWeek === 0) && 
-                                    course.startTime === '16:30' && 
-                                    course.name.toLowerCase().includes('mittelstufe');
-      if (isMittelstufeAnkommen) {
-        const primary = yogaRules.fridayMittelstufeAnkommen.primary;
+      // Rule 6 & 7: Friday and Sunday 16:30 Ankommensstunden
+      // - Freitag 16:30: Karuna -> Anfänger Ankommensstunde (wenn Chandrashekara für Mittelstufe verfügbar ist);
+      //   wenn Chandrashekara nicht verfügbar ist -> Karuna übernimmt Mittelstufe Ankommensstunde.
+      // - Sonntag 16:30: Karuna -> Mittelstufe Ankommensstunde (Backups: Anjali -> Narayani).
+      if (course.dayOfWeek === 5 && course.startTime === '16:30' && course.name.toLowerCase().includes('anfänger')) {
+        if (chandraAvailableForFridayMittel && teacherNameLower.includes('karuna')) {
+          score += 10000;
+        }
+      }
+      if (course.dayOfWeek === 5 && course.startTime === '16:30' && course.name.toLowerCase().includes('mittelstufe')) {
+        if (chandraAvailableForFridayMittel) {
+          if (teacherNameLower.includes('chandrashekara')) {
+            score += 10000;
+          }
+        } else {
+          if (teacherNameLower.includes('karuna')) {
+            score += 200000; // Karuna springt für Mittelstufe ein, da Chandrashekara nicht verfügbar ist
+          }
+        }
+      }
+      if (course.dayOfWeek === 0 && course.startTime === '16:30' && course.name.toLowerCase().includes('mittelstufe')) {
+        const primary = yogaRules.sundayMittelstufeAnkommen.primary;
         if (teacherNameLower.includes(primary)) {
           score += 10000;
-        } else if (course.dayOfWeek === 0) { // Backup priorities only on Sunday
+        } else {
           const backups = yogaRules.sundayMittelstufeAnkommen.backups;
           const idx = backups.findIndex((b: string) => teacherNameLower.includes(b));
           if (idx !== -1) {
@@ -1973,6 +2240,10 @@ export function runAiPlanning(
         if (course.dayOfWeek === 0 && teacherNameLower.includes('narayani')) {
           score += 10000;
         }
+        // Suryani: Wird bevorzugt am Samstag für das Om Namo Narayanaya eingeteilt
+        if (course.dayOfWeek === 6 && teacherNameLower.includes('suryani')) {
+          score += 8000;
+        }
       }
 
       // --- SATSANG SCORING RULES ---
@@ -2084,7 +2355,7 @@ export function runAiPlanning(
         const nonRelaxableConflicts = conflicts.filter(c => {
           if (c.type !== 'hard') return false;
           const msg = c.message.toLowerCase();
-          return msg.includes('abwesend') || msg.includes('urlaub') || msg.includes('krank') || msg.includes('satsang-regel 4') || msg.includes('nie für einen satsang') || msg.includes('nie satsangs') || msg.includes('verfügbar') || msg.includes('herausgenommen') || msg.includes('nicht mehr teil des teams') || msg.includes('zeitgleich im seminar') || msg.includes('im seminar') || msg.includes('yogalehrer-ausbildung') || msg.includes('zeitgleich für');
+          return msg.includes('abwesend') || msg.includes('urlaub') || msg.includes('krank') || msg.includes('satsang-regel 4') || msg.includes('nie für einen satsang') || msg.includes('nie satsangs') || msg.includes('verfügbar') || msg.includes('herausgenommen') || msg.includes('nicht mehr teil des teams') || msg.includes('zeitgleich im seminar') || msg.includes('im seminar') || msg.includes('yogalehrer-ausbildung') || msg.includes('zeitgleich für') || msg.includes('nicht mehr im haus') || msg.includes('noch nicht im haus') || msg.includes('aufenthaltszeitraum');
         });
 
         if (nonRelaxableConflicts.length === 0) {
@@ -2474,9 +2745,12 @@ export function validateRoomRules(
     }
   }
 
-  // 1. Pranayama rule: Pranayama always in Radhakrishna (room-2)
+  // 1. Pranayama rule: Pranayama always in Radhakrishna (room-2), except when blocked by an active seminar
   if (nameLower.includes('pranayama') || styleLower.includes('pranayama')) {
-    if (course.roomId !== 'room-2') {
+    const isPranayamaRoomBlockedBySeminar = targetWeekCode
+      ? !!getSeminarRoomConflict('room-2', course.dayOfWeek, course.startTime, course.endTime, targetWeekCode, course.name, course.style)
+      : false;
+    if (!isPranayamaRoomBlockedBySeminar && course.roomId !== 'room-2') {
       conflicts.push({
         type: 'soft',
         message: `Pranayama-Stunden finden standardmäßig im Radhakrishna Raum statt.`
@@ -2746,9 +3020,16 @@ export function adjustRoomsForRules(courses: Course[], teachers: Teacher[], targ
 
         const isBeginner = nameLower.includes('anfänger');
         const isIntermediate = nameLower.includes('mittelstufe');
+        const isPranayama = nameLower.includes('pranayama') || styleLower.includes('pranayama');
         const isEntspannung = styleLower.includes('entspannung') || nameLower.includes('entspannung') || nameLower.includes('klangreise') || nameLower.includes('peziebälle');
+        const isSatsang = nameLower.includes('satsang');
+        const isOnn = nameLower.includes('om namo') || nameLower.includes('narayanaya');
+        const isBuffetOrSonstiges = styleLower.includes('buffet') || styleLower.includes('sonstiges') || nameLower.includes('buffet');
+        const isRelocatableGeneralYoga = !isSatsang && !isOnn && !isBuffetOrSonstiges && (
+          nameLower.includes('yoga') || styleLower.includes('hatha') || styleLower.includes('yin') || styleLower.includes('flow') || styleLower.includes('klang') || styleLower.includes('meditation')
+        );
 
-        if (!isBeginner && !isIntermediate && !isEntspannung) {
+        if (!isBeginner && !isIntermediate && !isEntspannung && !isPranayama && !isRelocatableGeneralYoga) {
           return;
         }
 
@@ -2889,4 +3170,1009 @@ export function adjustCoursesForRules(courses: Course[], teachers: Teacher[], ta
   adjustNamesForRules(courses, teachers);
   adjustRoomsForRules(courses, teachers, targetWeekCode);
   return courses;
+}
+
+// ============================================================================
+// Interactive Teacher Suggestion & Suitability Ranking Engine (Wochenplanung)
+// ============================================================================
+
+export type SuitabilityTier = 'ideal' | 'good' | 'conditional' | 'unavailable';
+
+export type CandidateRoleLabel =
+  | 'Sevaka'
+  | 'Karma-Yogi'
+  | 'Langzeit-Mithelfer'
+  | 'Gast im Haus'
+  | 'Extern';
+
+export interface TeacherRecommendation {
+  teacher: Teacher;
+  rank: number; // 1-based rank among suggested candidates
+  score: number;
+  tier: SuitabilityTier;
+  tierLabel: string;
+  roleLabel: CandidateRoleLabel;
+  reasons: string[];
+  warnings: string[];
+  blockers: string[];
+  stats: {
+    weeklyHours: number;
+    categoryCount: number;
+    categoryMax: number | null;
+    categoryLabel: string;
+    sameDayCount: number;
+  };
+  isPrimaryForSlot: boolean;
+  isInSuggestionPool: boolean;
+}
+
+const PERMANENTLY_EXCLUDED_TEACHER_TOKENS = ['satyam', 'harishakti', 'ulrich', 'adam'];
+
+function isPermanentlyExcludedTeacher(teacher: Teacher): boolean {
+  const n = (teacher.name || '').toLowerCase().trim();
+  if (!n || n.startsWith('!') || n === 'offen' || n === 'unbesetzt') return true;
+  if (n.includes('satyam') && !n.includes('meinberg')) return true;
+  return PERMANENTLY_EXCLUDED_TEACHER_TOKENS.some(tok => tok !== 'satyam' && n.includes(tok));
+}
+
+function getCourseCategoryForRanking(course: Course):
+  | 'yoga'
+  | 'meditation'
+  | 'satsang'
+  | 'satsang_einfuehrung'
+  | 'onn'
+  | 'pranayama'
+  | 'entspannung'
+  | 'spaziergang'
+  | 'hausfuehrung'
+  | 'sonstiges' {
+  const nameLower = (course.name || '').toLowerCase();
+  const styleLower = (course.style || '').toLowerCase();
+
+  if (nameLower.includes('om namo') || nameLower.includes('narayanaya')) return 'onn';
+  if (nameLower.includes('pranayama') || styleLower.includes('pranayama')) return 'pranayama';
+  if (nameLower.includes('satsang') && (nameLower.includes('einführung') || nameLower.includes('einfuehrung'))) {
+    return 'satsang_einfuehrung';
+  }
+  if (nameLower.includes('satsang')) return 'satsang';
+  if (nameLower.includes('hausführung') || nameLower.includes('hausfuehrung')) return 'hausfuehrung';
+  if (nameLower.includes('spaziergang')) return 'spaziergang';
+  if (
+    styleLower.includes('entspannung') ||
+    nameLower.includes('entspannung') ||
+    nameLower.includes('klangreise') ||
+    nameLower.includes('yogageschichten am kamin') ||
+    nameLower.includes('peziebälle') ||
+    nameLower.includes('yoganidra')
+  ) {
+    return 'entspannung';
+  }
+  if (nameLower.includes('meditation') || nameLower.includes('medi.') || styleLower.includes('meditation')) {
+    return 'meditation';
+  }
+  if (
+    styleLower.includes('sonstiges') ||
+    styleLower.includes('buffet') ||
+    styleLower.includes('schulung') ||
+    nameLower.includes('schulung') ||
+    nameLower.includes('rezeption') ||
+    nameLower.includes('infopoint') ||
+    nameLower.includes('yoga-shop') ||
+    nameLower.includes('begrüßung') ||
+    nameLower.includes('ausbildung') ||
+    nameLower.includes('mantra-singen')
+  ) {
+    return 'sonstiges';
+  }
+  return 'yoga';
+}
+
+function getStayDurationDays(teacher: Teacher): number | null {
+  if (!teacher.stayStartDate || !teacher.stayEndDate) return null;
+  const s = new Date(teacher.stayStartDate + 'T00:00:00');
+  const e = new Date(teacher.stayEndDate + 'T00:00:00');
+  if (isNaN(s.getTime()) || isNaN(e.getTime())) return null;
+  return Math.max(0, Math.round((e.getTime() - s.getTime()) / 86400000));
+}
+
+export function getCandidateRoleLabel(teacher: Teacher): CandidateRoleLabel {
+  if (teacher.roleType === 'sevaka') return 'Sevaka';
+  const combinedNotes = `${teacher.name || ''} ${teacher.stayNotes || ''} ${teacher.customWishes || ''}`.toLowerCase();
+  if (combinedNotes.includes('langzeit') || combinedNotes.includes('mithelfer')) {
+    return 'Langzeit-Mithelfer';
+  }
+  if (teacher.roleType === 'karma_yogi') {
+    const stayDays = getStayDurationDays(teacher);
+    if ((stayDays !== null && stayDays >= 28) || (teacher.stayStartDate && !teacher.stayEndDate)) {
+      return 'Langzeit-Mithelfer';
+    }
+    return 'Karma-Yogi';
+  }
+  if (teacher.roleType === 'guest_teacher') return 'Gast im Haus';
+  return 'Extern';
+}
+
+function isPureRoomConflictMessage(message: string): boolean {
+  const m = (message || '').toLowerCase();
+  return (
+    m.startsWith('raumkonflikt mit seminar') ||
+    m.includes('finden standardmäßig im') ||
+    m.includes('findet standardmäßig im') ||
+    m.includes('sollten standardmäßig im') ||
+    m.includes('sollte die anfängerstunde im tripura raum') ||
+    m.includes('klangyogastunden mittelstufe von pranava sollten im radhakrishna')
+  );
+}
+
+function isRelaxableHardConflictForRanking(message: string): {
+  relaxable: boolean;
+  kind: 'primary_reserved' | 'weekly_limit' | 'level_preference' | 'consecutive_days' | 'hard_blocker';
+} {
+  const m = (message || '').toLowerCase();
+
+  // Primary / standard rotation reservation (another person is first choice, so this candidate is a valid backup/substitute)
+  if (
+    m.includes('muss die mittelstufe ankommensstunde leiten') ||
+    m.includes('muss die anfängerstunde am freitag') ||
+    m.includes('muss die hausführung übernehmen') ||
+    m.includes('sonntags muss abwechselnd') ||
+    m.includes('leitet mittwochs bis sonntags den abend-satsang') ||
+    m.includes('leitet montags den abend-satsang') ||
+    m.includes('darf nur von') && m.includes('geleitet werden (es sei denn') ||
+    m.includes('steht am sonntag zur verfügung und muss für pranayama') ||
+    m.includes('freitags darf die satsang einführung nur von') ||
+    m.includes('wird von pranava geleitet') ||
+    m.includes('werden von hu geleitet') ||
+    m.includes('wird stattdessen ein entspannungsangebot von burnie') ||
+    m.includes('wird von burnie geleitet')
+  ) {
+    return { relaxable: true, kind: 'primary_reserved' };
+  }
+
+  // Weekly count limit reached (physically available & qualified, but quota already full)
+  if (
+    (m.includes('maximal') && m.includes('yogastunden wöchentlich')) ||
+    (m.includes('maximal') && m.includes('pro woche für eine geführte meditation')) ||
+    (m.includes('maximal') && m.includes('pro woche für om namo narayanaya')) ||
+    (m.includes('maximal') && m.includes('pro woche für einen satsang am morgen')) ||
+    (m.includes('maximal einmal pro woche für eine hausführung')) ||
+    (m.includes('maximal einmal wöchentlich für die satsang einführung')) ||
+    (m.includes('maximal') && m.includes('wöchentlich für eine anfängerstunde')) ||
+    (m.includes('wöchentlich für eine yin yoga anfängerstunde'))
+  ) {
+    return { relaxable: true, kind: 'weekly_limit' };
+  }
+
+  // Consecutive yoga days preference (Chandrashekara)
+  if (m.includes('nicht an zwei aufeinanderfolgenden tagen')) {
+    return { relaxable: true, kind: 'consecutive_days' };
+  }
+
+  return { relaxable: false, kind: 'hard_blocker' };
+}
+
+function formatShortBlocker(message: string): string {
+  const m = (message || '').toLowerCase();
+  if (m.includes('seva-frei') || m.includes('regulärer freier wochentag')) return 'Seva-frei';
+  if (m.includes('abwesend')) {
+    const typeMatch = message.match(/abwesend\s*\(([^):]+)/i);
+    return typeMatch ? `Abwesend (${typeMatch[1].trim()})` : 'Abwesend';
+  }
+  if (m.includes('noch nicht im haus')) return 'Noch nicht im Haus';
+  if (m.includes('nicht mehr im haus')) return 'Nicht mehr im Haus';
+  if (m.includes('zur gleichen zeit bereits eine andere klasse')) return 'Zeitkonflikt';
+  if (m.includes('zeitgleich im seminar') || m.includes('ist im seminar')) return 'Im Seminar eingeteilt';
+  if (m.includes('yogalehrer-ausbildung')) return 'In YLA eingeteilt';
+  if (m.includes('zwei yogastunden am selben tag') || m.includes('eine yogastunde pro tag')) return 'Schon 1 Yogastunde heute';
+  if (m.includes('gibt keine yogastunden') || m.includes('nicht für das unterrichten von yogastunden')) return 'Kein Yogalehrer';
+  if (m.includes('nie für einen satsang') || m.includes('nie satsangs') || m.includes('nicht für das leiten von satsangs')) return 'Leitet keine Satsangs';
+  if (m.includes('morgens keinen satsang')) return 'Kein Morgen-Satsang';
+  if (m.includes('keine geführte meditation') || m.includes('nicht für das anleiten von geführten meditationen')) return 'Keine gef. Meditation';
+  if (m.includes('nicht für das leiten von om namo')) return 'Kein Om Namo';
+  if (m.includes('nicht für die satsang einführung')) return 'Keine Satsang-Einf.';
+  if (m.includes('pranayama')) return 'Kein Pranayama';
+  if (m.includes('hausführung')) return 'Keine Hausführung';
+  if (m.includes('entspannungsangebote')) return 'Kein Entspannungsang.';
+  if (m.includes('nicht verfügbar') || m.includes('nicht einplanbar') || m.includes('dienstags nachmittags')) return 'Zeitlich nicht verfügbar';
+  if (m.includes('unterrichtet ausschließlich mittelstufen-yogastunden')) return 'Unterrichtet nur Mittelstufe';
+  if (m.includes('nirmaya gibt ausschließlich')) return 'Nur Sa/Mo/Do 09:15 Anfänger';
+  if (m.includes('hu darf nur donnerstags oder samstags')) return 'Nur Do/Sa für ONN';
+  if (m.includes('nicht zu weit auseinanderliegen')) return 'Tagesabstand zu groß';
+  if (m.includes('nach dem brunch')) return 'Nach Brunch frei';
+  return message.length > 52 ? message.slice(0, 49) + '…' : message;
+}
+
+/**
+ * Ranks all eligible Sevakas, Karma-Yogis, and Langzeit-Mithelfer (plus active guests)
+ * by how well they fit a specific course slot at its day, time, and weekly context.
+ */
+export function rankTeachersForCourse(
+  course: Course,
+  allCourses: Course[],
+  teachers: Teacher[],
+  seminarLeaderIds: string[] = [],
+  targetWeekCode?: string,
+  absences?: any[]
+): TeacherRecommendation[] {
+  if (!course.startTime || !course.endTime || !course.startTime.includes(':') || !course.endTime.includes(':')) {
+    return [];
+  }
+  const courseNameLower = (course.name || '').toLowerCase();
+  const courseStyleLower = (course.style || '').toLowerCase();
+  const category = getCourseCategoryForRanking(course);
+  const courseDate = targetWeekCode ? getLocalDateForDay(targetWeekCode, course.dayOfWeek) : '';
+  const courseStartMins = timeToMinutes(course.startTime || '09:00');
+  const weekNumMatch = targetWeekCode ? targetWeekCode.match(/-W(\d+)/) : null;
+  const weekNum = weekNumMatch ? parseInt(weekNumMatch[1], 10) : 0;
+
+  const isAnfaenger = courseNameLower.includes('anfänger') || courseNameLower.includes('anfaenger');
+  const isMittelstufe = courseNameLower.includes('mittelstufe');
+
+  const results: TeacherRecommendation[] = [];
+
+  for (const teacher of teachers) {
+    if (isPermanentlyExcludedTeacher(teacher)) continue;
+
+    const teacherNameLower = (teacher.name || '').toLowerCase().trim();
+    const roleLabel = getCandidateRoleLabel(teacher);
+    const hasStayDates = Boolean(teacher.stayStartDate || teacher.stayEndDate);
+    const isCustomHistorical = teacher.id.startsWith('teacher-custom-');
+    const isAssignedInWeek = allCourses.some(
+      c => c.id !== course.id && c.teacherId && c.teacherId.split(',').map(s => s.trim()).includes(teacher.id)
+    );
+    const isWithinStayWindow =
+      !hasStayDates ||
+      !courseDate ||
+      ((!teacher.stayStartDate || courseDate >= teacher.stayStartDate) &&
+        (!teacher.stayEndDate || courseDate <= teacher.stayEndDate));
+
+    const combinedNotes = `${teacher.name || ''} ${teacher.stayNotes || ''} ${teacher.customWishes || ''}`.toLowerCase();
+    const mentionsMithelferOrKarma =
+      combinedNotes.includes('mithelfer') || combinedNotes.includes('langzeit') || combinedNotes.includes('karma');
+
+    // Determine whether this person belongs in the primary suggestion pool (Sevakas, active Karma-Yogis, Langzeit-Mithelfer, in-house guests)
+    // Note: Expired/future Karma-Yogis outside their stay window stay selectable in the "anderes Zeitfenster" dropdown group instead of cluttering suggestions.
+    const isInSuggestionPool =
+      (teacher.roleType === 'sevaka' && isWithinStayWindow) ||
+      (teacher.roleType === 'karma_yogi' &&
+        isWithinStayWindow &&
+        (!isCustomHistorical || hasStayDates || isAssignedInWeek)) ||
+      (roleLabel === 'Langzeit-Mithelfer' && isWithinStayWindow && (!isCustomHistorical || hasStayDates || isAssignedInWeek)) ||
+      ((teacher.roleType === 'guest_teacher' || teacher.roleType === 'external') &&
+        isWithinStayWindow &&
+        (hasStayDates || (mentionsMithelferOrKarma && !isCustomHistorical)));
+
+    if (!isInSuggestionPool) continue;
+
+    // Strict per-person qualification & permission gate:
+    // Never suggest anyone who is not explicitly permitted to teach/lead this course category!
+    const teacherKeyEarly = findRuleTeacherKey(teacher.name);
+    const tRulesEarly = teacherKeyEarly ? (wochenplanRules.teachers as any)[teacherKeyEarly] : null;
+    const isQualifiedForCategory = (() => {
+      if (category === 'yoga') {
+        if (teacher.isYogaTeacher !== true) return false;
+        if (teacher.rules?.maxYogaClassesPerWeek === 0) return false;
+        if (tRulesEarly?.isYogaTeacher === false || tRulesEarly?.maxYogaClassesPerWeek === 0) return false;
+        return true;
+      }
+      if (category === 'meditation') {
+        if (teacher.rules?.canLeadMeditation === false) return false;
+        if (teacher.rules?.maxMeditationPerWeek === 0 || tRulesEarly?.maxMeditationPerWeek === 0) return false;
+        const forbidden = wochenplanRules.meditation.forbidden || [];
+        if (forbidden.some((n: string) => teacherNameLower.includes(n))) return false;
+        if (teacher.roleType === 'sevaka') {
+          const allowed = wochenplanRules.meditation.allowed || [];
+          return allowed.some((n: string) => teacherNameLower.includes(n));
+        }
+        return teacher.rules?.canLeadMeditation === true;
+      }
+      if (category === 'satsang') {
+        if (teacher.rules?.canLeadSatsang !== true) return false;
+        const forbidden = wochenplanRules.satsang.forbidden || [];
+        if (forbidden.some((n: string) => teacherNameLower.includes(n))) return false;
+        if (tRulesEarly?.canLeadSatsang === false || tRulesEarly?.maxSatsangsPerWeek === 0) return false;
+        if (course.startTime === '07:00') {
+          const inYla = courseDate ? isDateInYlaRange(courseDate) : false;
+          if (!inYla && teacher.roleType === 'sevaka') {
+            const morningAllowed = wochenplanRules.satsang.morningAllowed || [];
+            if (!morningAllowed.some((n: string) => teacherNameLower.includes(n))) return false;
+          }
+          if (tRulesEarly?.maxMorningSatsangsPerWeek === 0) return false;
+        } else if (course.startTime === '20:00' && teacher.roleType === 'sevaka') {
+          if ([3, 4, 5, 6, 0].includes(course.dayOfWeek)) {
+            const p = wochenplanRules.satsang.evening.wedSun.primary;
+            const b = wochenplanRules.satsang.evening.wedSun.backups || [];
+            if (!teacherNameLower.includes(p) && !b.some((n: string) => teacherNameLower.includes(n))) return false;
+          } else if (course.dayOfWeek === 1) {
+            const p = wochenplanRules.satsang.evening.mon.primary;
+            const b = wochenplanRules.satsang.evening.mon.backups || [];
+            if (!teacherNameLower.includes(p) && !b.some((n: string) => teacherNameLower.includes(n))) return false;
+          }
+        }
+        return true;
+      }
+      if (category === 'onn') {
+        if (teacher.rules?.canLeadOnn === false) return false;
+        if (tRulesEarly?.canLeadOnn === false || tRulesEarly?.maxOnnPerWeek === 0) return false;
+        return true;
+      }
+      if (category === 'pranayama') {
+        const allowed = wochenplanRules.pranayama.allowed || [];
+        if (!allowed.some((n: string) => teacherNameLower.includes(n)) && teacher.rules?.canLeadPranayama !== true) {
+          return false;
+        }
+        if (course.dayOfWeek === 6) {
+          const satAllowed = (wochenplanRules.pranayama as any)?.saturday?.allowed || ['karuna', 'chandrashekara', 'abha'];
+          if (!satAllowed.some((n: string) => teacherNameLower.includes(n))) return false;
+        } else if (course.dayOfWeek === 0) {
+          const sunAllowed = (wochenplanRules.pranayama as any)?.sunday?.allowed || ['burnie', 'narayani', 'abha'];
+          if (!sunAllowed.some((n: string) => teacherNameLower.includes(n))) return false;
+        }
+        return true;
+      }
+      if (category === 'satsang_einfuehrung') {
+        if (teacher.rules?.canLeadSatsangEinfuehrung === false) return false;
+        const allowed = wochenplanRules.satsangEinfuehrung.allowed || [];
+        return allowed.some((n: string) => teacherNameLower.includes(n)) || teacher.rules?.canLeadSatsangEinfuehrung === true;
+      }
+      if (category === 'hausfuehrung') {
+        if (course.dayOfWeek === 6) return true;
+        if (teacher.rules?.canLeadHausfuehrung === false) return false;
+        const allowed = (wochenplanRules as any).hausfuehrung?.allowed || [];
+        return allowed.some((n: string) => teacherNameLower.includes(n)) || teacher.rules?.canLeadHausfuehrung === true;
+      }
+      if (category === 'entspannung') {
+        const allowed = (wochenplanRules.entspannungsangebot as any)?.allowed || ['pranava', 'hu', 'burnie'];
+        return allowed.some((n: string) => teacherNameLower.includes(n));
+      }
+      return true;
+    })();
+
+    if (!isQualifiedForCategory) continue;
+
+    // Build simulated week layout with this teacher assigned to the target course
+    const existsInLayout = allCourses.some(c => c.id === course.id);
+    const simulatedCourse: Course = {
+      ...course,
+      teacherId: teacher.id,
+      teacherName: teacher.name
+    };
+    const tempLayout = existsInLayout
+      ? allCourses.map(c => (c.id === course.id ? simulatedCourse : c))
+      : [...allCourses, simulatedCourse];
+
+    const rawConflicts = validateAssignment(
+      teacher,
+      simulatedCourse,
+      tempLayout,
+      seminarLeaderIds,
+      targetWeekCode,
+      teachers,
+      absences
+    );
+
+    // Filter out room-only conflicts so a room issue doesn't falsely disqualify every teacher
+    const teacherConflicts = rawConflicts.filter(c => !isPureRoomConflictMessage(c.message));
+    const hardConflicts = teacherConflicts.filter(c => c.type === 'hard');
+    const softConflicts = teacherConflicts.filter(c => c.type === 'soft');
+
+    const nonRelaxableBlockers: string[] = [];
+    const relaxableWarnings: string[] = [];
+    let hasPrimaryReservedConflict = false;
+    let hasWeeklyLimitConflict = false;
+    let hasLevelConflict = false;
+    let hasConsecutiveConflict = false;
+
+    for (const hc of hardConflicts) {
+      const classified = isRelaxableHardConflictForRanking(hc.message);
+      if (!classified.relaxable) {
+        nonRelaxableBlockers.push(hc.message);
+      } else {
+        relaxableWarnings.push(hc.message);
+        if (classified.kind === 'primary_reserved') hasPrimaryReservedConflict = true;
+        if (classified.kind === 'weekly_limit') hasWeeklyLimitConflict = true;
+        if (classified.kind === 'level_preference') hasLevelConflict = true;
+        if (classified.kind === 'consecutive_days') hasConsecutiveConflict = true;
+      }
+    }
+
+    // Extra category-specific guards that exist in runAiPlanning scoring
+    if (category === 'meditation') {
+      const forbidden = wochenplanRules.meditation.forbidden || [];
+      const allowed = wochenplanRules.meditation.allowed || [];
+      const isForbidden = forbidden.some((n: string) => teacherNameLower.includes(n));
+      const isAllowed = allowed.some((n: string) => teacherNameLower.includes(n));
+      if (isForbidden || (teacher.roleType === 'sevaka' && !isAllowed)) {
+        nonRelaxableBlockers.push(`${teacher.name} leitet laut Regeln keine geführte Meditation.`);
+      }
+    }
+
+    if (category === 'satsang' && course.startTime === '20:00') {
+      if ([3, 4, 5, 6, 0].includes(course.dayOfWeek)) {
+        const primary = wochenplanRules.satsang.evening.wedSun.primary;
+        const backups = wochenplanRules.satsang.evening.wedSun.backups || [];
+        if (!teacherNameLower.includes(primary) && !backups.some((b: string) => teacherNameLower.includes(b))) {
+          nonRelaxableBlockers.push(
+            `${teacher.name} ist nicht als Vertretung für den Abend-Satsang vorgesehen (nur ${backups.join(', ').toUpperCase()}).`
+          );
+        }
+      } else if (course.dayOfWeek === 1) {
+        const primary = wochenplanRules.satsang.evening.mon.primary;
+        const backups = wochenplanRules.satsang.evening.mon.backups || [];
+        if (!teacherNameLower.includes(primary) && !backups.some((b: string) => teacherNameLower.includes(b))) {
+          nonRelaxableBlockers.push(
+            `${teacher.name} ist nicht als Vertretung für den Montags-Satsang vorgesehen (nur ${backups.join(', ').toUpperCase()}).`
+          );
+        }
+      }
+    }
+
+    if (category === 'spaziergang') {
+      const spPrimary = (wochenplanRules.entspannungsangebot as any)?.dienstag?.primary || 'pranava';
+      if (!teacherNameLower.includes(spPrimary)) {
+        const isSpPrimaryAbsent = isTeacherAbsent(spPrimary, course.dayOfWeek, targetWeekCode, absences);
+        if (!isSpPrimaryAbsent) {
+          relaxableWarnings.push(`Standardmäßig von ${spPrimary.toUpperCase()} geleitet.`);
+          hasPrimaryReservedConflict = true;
+        }
+      }
+    }
+
+    // Gather weekly & daily workload statistics (excluding current slot)
+    const otherCourses = allCourses.filter(c => {
+      if (c.id === course.id || !c.teacherId) return false;
+      return c.teacherId.split(',').map(s => s.trim()).includes(teacher.id);
+    });
+
+    const weeklyHours = otherCourses.reduce(
+      (sum, c) => sum + Math.max(0, timeToMinutes(c.endTime) - timeToMinutes(c.startTime)) / 60,
+      0
+    );
+    const sameDayCourses = otherCourses.filter(c => c.dayOfWeek === course.dayOfWeek);
+
+    let yogaCount = 0;
+    let medCount = 0;
+    let satsangCount = 0;
+    let morningSatsangCount = 0;
+    let onnCount = 0;
+
+    for (const oc of otherCourses) {
+      const ocCat = getCourseCategoryForRanking(oc);
+      if (ocCat === 'yoga') yogaCount++;
+      else if (ocCat === 'meditation') medCount++;
+      else if (ocCat === 'satsang') {
+        satsangCount++;
+        if (oc.startTime < '12:00') morningSatsangCount++;
+      } else if (ocCat === 'onn') onnCount++;
+    }
+
+    const teacherKey = findRuleTeacherKey(teacher.name);
+    const tRules = teacherKey ? (wochenplanRules.teachers as any)[teacherKey] : null;
+
+    let categoryCount = yogaCount;
+    let categoryMax: number | null =
+      tRules?.maxYogaClassesPerWeek ?? teacher.rules.maxYogaClassesPerWeek ?? null;
+    let categoryLabel = 'Yoga';
+
+    if (category === 'meditation') {
+      categoryCount = medCount;
+      categoryMax = tRules?.maxMeditationPerWeek ?? teacher.rules.maxMeditationPerWeek ?? null;
+      categoryLabel = 'Meditation';
+    } else if (category === 'satsang') {
+      if (course.startTime < '12:00') {
+        categoryCount = morningSatsangCount;
+        const canDoTwoMorning = (wochenplanRules.satsang.morningMaxTwo || []).some((n: string) =>
+          teacherNameLower.includes(n)
+        );
+        categoryMax = canDoTwoMorning
+          ? 2
+          : (tRules?.maxMorningSatsangsPerWeek ?? teacher.rules.maxMorningSatsangsPerWeek ?? null);
+        categoryLabel = 'Morgen-Satsang';
+      } else {
+        categoryCount = satsangCount;
+        categoryMax = tRules?.maxSatsangsPerWeek ?? teacher.rules.maxSatsangsPerWeek ?? null;
+        categoryLabel = 'Satsang';
+      }
+    } else if (category === 'onn') {
+      categoryCount = onnCount;
+      categoryMax = tRules?.maxOnnPerWeek ?? teacher.rules.maxOnnPerWeek ?? null;
+      categoryLabel = 'ONN';
+    } else if (category !== 'yoga') {
+      categoryCount = otherCourses.length;
+      categoryMax = null;
+      categoryLabel = 'Slots';
+    }
+
+    const reasons: string[] = [];
+    const warnings: string[] = [
+      ...softConflicts.map(c => c.message),
+      ...relaxableWarnings
+    ];
+    let isPrimaryForSlot = false;
+    let score = 100;
+
+    // 1. Fixed agreement owner
+    if (course.isFixedAgreement) {
+      const isAgreedOwner =
+        (course.agreedTeacherId && course.agreedTeacherId === teacher.id) ||
+        (course.agreedTeacherName && teacherNameLower === course.agreedTeacherName.toLowerCase().trim());
+      if (isAgreedOwner) {
+        score += 20000;
+        isPrimaryForSlot = true;
+        reasons.push('Fest vereinbarte Stamm-Lehrkraft');
+      }
+    }
+
+    // 2. Slot-specific primary / backup rules from wochenplan_rules.json
+    const yogaRules = wochenplanRules.yoga as any;
+
+    if (category === 'yoga') {
+      if (course.dayOfWeek === 5 && course.startTime === '09:15' && isAnfaenger) {
+        if (yogaRules.fridayMorningAnfaenger?.primary && teacherNameLower.includes(yogaRules.fridayMorningAnfaenger.primary)) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Erste Wahl für Fr 09:15 Anfänger');
+        } else if (yogaRules.fridayMorningAnfaenger?.backup && teacherNameLower.includes(yogaRules.fridayMorningAnfaenger.backup)) {
+          score += 5000;
+          reasons.push('Vorgesehene Vertretung Fr 09:15');
+        }
+      }
+      if (course.dayOfWeek === 5 && course.startTime === '09:15' && isMittelstufe) {
+        if (yogaRules.fridayMorningMittelstufe?.primary && teacherNameLower.includes(yogaRules.fridayMorningMittelstufe.primary)) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Erste Wahl für Fr 09:15 Mittelstufe');
+        }
+      }
+      if (course.dayOfWeek === 6 && course.startTime === '09:15' && isMittelstufe) {
+        const primary = yogaRules.saturdayMorningMittelstufe?.primary || 'karuna';
+        const backup = yogaRules.saturdayMorningMittelstufe?.backup;
+        if (teacherNameLower.includes(primary)) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Erste Wahl für Sa 09:15 Mittelstufe');
+        } else if (backup && teacherNameLower.includes(backup)) {
+          score += 1800;
+          reasons.push('Vorgesehene Vertretung Sa 09:15');
+        }
+      }
+      if (course.dayOfWeek === 2 && course.startTime === '09:15' && isAnfaenger) {
+        const primary = yogaRules.tuesdayMorningAnfaenger?.primary || 'karuna';
+        const backup = yogaRules.tuesdayMorningAnfaenger?.backup;
+        if (teacherNameLower.includes(primary)) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Erste Wahl für Di 09:15 Anfänger');
+        } else if (backup && teacherNameLower.includes(backup)) {
+          score += 1800;
+          reasons.push('Vorgesehene Vertretung Di 09:15');
+        }
+      }
+      if (
+        ((course.dayOfWeek === 2 && course.startTime === '16:15') ||
+          (course.dayOfWeek === 3 && course.startTime === '09:15')) &&
+        isMittelstufe &&
+        teacherNameLower.includes('narayani')
+      ) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Stamm-Mittelstufe laut Regeln');
+      }
+      if (course.dayOfWeek === 4 && course.startTime === '09:15' && isMittelstufe && teacherNameLower.includes('abha')) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Fest vereinbarte Stamm-Mittelstufe (Do 09:15)');
+      }
+      if (course.dayOfWeek === 4 && course.startTime === '16:15' && isMittelstufe && teacherNameLower.includes('anjali')) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Stamm-Slot (Do 16:15 Mantrayogastunde)');
+      }
+      if ([6, 1, 4].includes(course.dayOfWeek) && course.startTime === '09:15' && isAnfaenger && teacherNameLower.includes('nirmaya')) {
+        score += 2500;
+        reasons.push('Passt ideal zu Nirmayas 09:15-Anfänger-Zeiten');
+      }
+      if (course.dayOfWeek === 5 && course.startTime === '16:30') {
+        const chandraAbsentFr =
+          isTeacherAbsent('chandrashekara', 5, targetWeekCode, absences) ||
+          (targetWeekCode ? !!getYlaConflictForTeacher('chandrashekara', 5, '16:30', '18:00', targetWeekCode, 'Mittelstufe Ankommensstunde') : false) ||
+          (targetWeekCode ? !!getSeminarConflictForTeacher('chandrashekara', 5, '16:30', '18:00', targetWeekCode, 'Mittelstufe Ankommensstunde') : false);
+        if (isAnfaenger && !chandraAbsentFr && teacherNameLower.includes('karuna')) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Fest vereinbart für Fr 16:30 Anfänger (Chandrashekara für Mittelstufe verfügbar)');
+        } else if (isMittelstufe) {
+          if (!chandraAbsentFr && teacherNameLower.includes('chandrashekara')) {
+            score += 10000;
+            isPrimaryForSlot = true;
+            reasons.push('Erste Wahl für Fr 16:30 Mittelstufe (unterrichtet nur Mittelstufe)');
+          } else if (chandraAbsentFr && teacherNameLower.includes('karuna')) {
+            score += 15000;
+            isPrimaryForSlot = true;
+            reasons.push('Ausnahmeregel: Chandrashekara nicht da → Karuna übernimmt Mittelstufe');
+          }
+        }
+      }
+      if (course.dayOfWeek === 0 && course.startTime === '16:30' && isMittelstufe) {
+        const primary = yogaRules.sundayMittelstufeAnkommen?.primary || 'karuna';
+        if (teacherNameLower.includes(primary)) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Erste Wahl für Mittelstufe Ankommensstunde');
+        } else {
+          const backups: string[] = yogaRules.sundayMittelstufeAnkommen?.backups || [];
+          const idx = backups.findIndex(b => teacherNameLower.includes(b));
+          if (idx !== -1) {
+            score += 4000 - idx * 1200;
+            reasons.push(`Vorgesehene Vertretung (#${idx + 1})`);
+          }
+        }
+      }
+
+      // Level & specialty matching
+      const prefersMittel = Boolean(teacher.rules.prefersMittelstufe || tRules?.prefersMittelstufe);
+      const onlyMittel = Boolean(teacher.rules.onlyMittelstufeYoga || tRules?.onlyMittelstufeYoga);
+      if (isMittelstufe) {
+        if (onlyMittel) {
+          score += 320;
+          reasons.push('Spezialisiert auf Mittelstufe');
+        } else if (prefersMittel) {
+          score += 220;
+          reasons.push('Bevorzugt Mittelstufe');
+        }
+        if (teacherNameLower.includes('chandrashekara') && yogaCount < 2) {
+          score += 350;
+          reasons.push(`Noch ${2 - yogaCount} Mittelstufe(n) bis Wochenziel`);
+        }
+      } else if (isAnfaenger) {
+        if (prefersMittel && !onlyMittel) {
+          score -= 60;
+        }
+        if (combinedNotes.includes('anfänger') || (teacher.specialties || []).some(s => s.toLowerCase().includes('anfänger'))) {
+          score += 140;
+          reasons.push('Erfahren für Anfängerstunden');
+        }
+      }
+
+      // Swantje / Tanja time-of-day preferences
+      if (teacher.name === 'Swantje') {
+        if (courseStartMins < 12 * 60) {
+          score += 1500;
+          reasons.push('Bevorzugt Vormittags-Yogastunden');
+        } else {
+          score -= 500;
+        }
+      }
+      if (teacher.name === 'Tanja') {
+        if (courseStartMins >= 12 * 60) {
+          score += 1500;
+          reasons.push('Bevorzugt Nachmittags-Yogastunden');
+        } else {
+          score -= 500;
+        }
+      }
+      if (teacherNameLower.includes('dirk roth') && courseDate && courseDate >= '2027-01-02' && courseDate <= '2027-01-08') {
+        score += 2200;
+        reasons.push('KW 1/2 Gastlehrer (02.–08.01., täglich 1 Yogastunde)');
+      }
+      if (teacherNameLower.includes('camara') && !isMittelstufe && courseDate && courseDate >= '2027-01-03' && courseDate <= '2027-01-07') {
+        score += 2000;
+        reasons.push('KW 1 (03.–07.01., Anfänger / Rücken / Yogatherapie)');
+      }
+    }
+
+    if (category === 'meditation') {
+      const primaryName = (wochenplanRules.meditation.dailyPrimary as any)?.[course.dayOfWeek];
+      if (primaryName && (findRuleTeacherKey(teacher.name) === primaryName || teacherNameLower.includes(primaryName))) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push(`Erste Wahl am ${getDayName(course.dayOfWeek)}`);
+      } else if (course.dayOfWeek === 0 && teacherNameLower.includes('pranava')) {
+        score += 2500;
+        reasons.push('Idealer Termin für Pranavas Meditation');
+      } else if (!teacherNameLower.includes('chandrashekara') && teacher.roleType === 'sevaka') {
+        score += 600;
+        reasons.push('Kern-Meditationsteam');
+      }
+    }
+
+    if (category === 'satsang') {
+      if (course.startTime === '07:00') {
+        if (teacherNameLower.includes('narayani') && course.dayOfWeek === 3) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Stamm-Termin (Mi 07:00 Satsang)');
+        } else if (teacherNameLower.includes('burnie') && course.dayOfWeek === 1) {
+          score += 2000;
+          reasons.push('Bevorzugt Mo 07:00 Satsang');
+        }
+      } else if (course.startTime === '20:00') {
+        const eveningRule = course.dayOfWeek === 1 ? wochenplanRules.satsang.evening.mon : wochenplanRules.satsang.evening.wedSun;
+        if (teacherNameLower.includes(eveningRule.primary)) {
+          score += 10000;
+          isPrimaryForSlot = true;
+          reasons.push('Erste Wahl für Abend-Satsang');
+        } else if ((eveningRule.backups || []).some((b: string) => teacherNameLower.includes(b))) {
+          const idx = eveningRule.backups.findIndex((b: string) => teacherNameLower.includes(b));
+          score += 4000 - idx * 500;
+          reasons.push('Vorgesehene Vertretung für Abend-Satsang');
+        }
+      }
+    }
+
+    if (category === 'onn' && course.dayOfWeek === 0 && teacherNameLower.includes('narayani')) {
+      score += 10000;
+      isPrimaryForSlot = true;
+      reasons.push('Stamm-Termin (So Om Namo Narayanaya)');
+    }
+    if (category === 'onn' && course.dayOfWeek === 6 && teacherNameLower.includes('suryani')) {
+      score += 8000;
+      isPrimaryForSlot = true;
+      reasons.push('Bevorzugt am Samstag für Om Namo Narayanaya');
+    }
+
+    if (category === 'pranayama') {
+      if (course.dayOfWeek === 0 && teacherNameLower.includes('burnie')) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Erste Wahl für So Pranayama');
+      } else if (course.dayOfWeek === 6) {
+        const alts: string[] = (wochenplanRules.pranayama as any)?.saturday?.alternating || ['karuna', 'chandrashekara'];
+        const idx = alts.findIndex(n => teacherNameLower.includes(n));
+        if (idx !== -1 && weekNum > 0) {
+          const targetIndex = (weekNum + 1) % alts.length;
+          if (idx === targetIndex) {
+            score += 8000;
+            isPrimaryForSlot = true;
+            reasons.push('Diese Woche im Wechsel an der Reihe');
+          } else {
+            score += 2500;
+            reasons.push('Im 14-tägigen Wechsel (Alternativ)');
+          }
+        }
+      }
+    }
+
+    if (category === 'hausfuehrung') {
+      const hRules = (wochenplanRules as any).hausfuehrung;
+      if (hRules) {
+        if (course.dayOfWeek === 5) {
+          if (hRules.friday?.primary && teacherNameLower.includes(hRules.friday.primary)) {
+            score += 10000;
+            isPrimaryForSlot = true;
+            reasons.push('Erste Wahl für Fr Hausführung');
+          } else if (hRules.friday?.backup && teacherNameLower.includes(hRules.friday.backup)) {
+            score += 4500;
+            reasons.push('Vorgesehene Vertretung Fr');
+          }
+        } else if (course.dayOfWeek === 0 && hRules.sunday?.alternating?.length > 0) {
+          const alts: string[] = hRules.sunday.alternating;
+          const idx = alts.findIndex(a => teacherNameLower.includes(a));
+          if (idx !== -1 && weekNum > 0 && idx === weekNum % alts.length) {
+            score += 8000;
+            isPrimaryForSlot = true;
+            reasons.push('Diese Woche im Wechsel an der Reihe');
+          } else if (idx !== -1) {
+            score += 2000;
+            reasons.push('Im Sonntags-Wechsel');
+          }
+        }
+      }
+    }
+
+    if (category === 'satsang_einfuehrung') {
+      if (course.dayOfWeek === 5 && teacherNameLower.includes(wochenplanRules.satsangEinfuehrung.friday)) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Erste Wahl für Fr Satsang-Einführung');
+      } else if (course.dayOfWeek === 0) {
+        const alts = wochenplanRules.satsangEinfuehrung.sunday || [];
+        const idx = alts.findIndex((a: string) => teacherNameLower.includes(a));
+        if (idx !== -1 && weekNum > 0 && idx === weekNum % alts.length) {
+          score += 4000;
+          isPrimaryForSlot = true;
+          reasons.push('Diese Woche im Sonntags-Wechsel');
+        }
+      }
+    }
+
+    if (category === 'entspannung' || category === 'spaziergang') {
+      const eRules = wochenplanRules.entspannungsangebot as any;
+      if (course.dayOfWeek === 1 && eRules?.montag?.primary && teacherNameLower.includes(eRules.montag.primary)) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Erste Wahl (Klangreise)');
+      } else if (course.dayOfWeek === 2 && eRules?.dienstag?.primary && teacherNameLower.includes(eRules.dienstag.primary)) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Erste Wahl (Meditativer Spaziergang)');
+      } else if (course.dayOfWeek === 3 && eRules?.mittwoch?.primary && teacherNameLower.includes(eRules.mittwoch.primary)) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Erste Wahl (Yogageschichten am Kamin)');
+      } else if (course.dayOfWeek === 4 && eRules?.donnerstag?.alternating?.some((a: string) => teacherNameLower.includes(a))) {
+        score += 10000;
+        isPrimaryForSlot = true;
+        reasons.push('Erste Wahl (Do Entspannungsangebot)');
+      }
+    }
+
+    // 3. Day & Time-of-Day fit (Passung zu Tag & Uhrzeit)
+    if (teacher.rules.preferredDays?.includes(course.dayOfWeek)) {
+      score += 300;
+      reasons.push(`Bevorzugter Tag (${getDayName(course.dayOfWeek)})`);
+    }
+    if (teacher.rules.nonPreferredDays?.includes(course.dayOfWeek)) {
+      score -= 300;
+      warnings.push(`${getDayName(course.dayOfWeek)} ist kein bevorzugter Tag für ${teacher.name}.`);
+    }
+    if (
+      teacher.rules.weekendAsBackupOnly &&
+      [5, 6, 0].includes(course.dayOfWeek) &&
+      courseStyleLower !== 'meditation' &&
+      category !== 'onn' &&
+      courseStartMins >= timeToMinutes('12:00')
+    ) {
+      score -= 500;
+      warnings.push('Wochenend-Nachmittage möglichst nur als Vertretung.');
+    }
+
+    // Same-day schedule compactness & spread
+    if (sameDayCourses.length === 0) {
+      score += 80;
+      reasons.push(`Am ${getDayName(course.dayOfWeek)} noch frei`);
+    } else {
+      let hasCompactNeighbor = false;
+      let compactLabel = '';
+      let hasWideSpread = false;
+
+      for (const other of sameDayCourses) {
+        const otherStartMins = timeToMinutes(other.startTime);
+        const gapHours = Math.abs(courseStartMins - otherStartMins) / 60;
+        if (gapHours <= 3.5) {
+          hasCompactNeighbor = true;
+          compactLabel = `${other.startTime} ${other.name}`;
+        } else if (gapHours >= 8) {
+          hasWideSpread = true;
+        }
+      }
+
+      if (hasCompactNeighbor) {
+        score += 320;
+        reasons.push(`Kompakt zu ${compactLabel}`);
+      }
+      if (hasWideSpread) {
+        score -= 550;
+        warnings.push('Großer Zeitabstand zu einem anderen Einsatz am selben Tag.');
+      }
+      if (sameDayCourses.length >= 2) {
+        score -= 300;
+        warnings.push(`Bereits ${sameDayCourses.length} Einsätze am ${getDayName(course.dayOfWeek)}.`);
+      }
+    }
+
+    // 4. Weekly workload & remaining capacity balance
+    if (categoryMax !== null && categoryMax > 0) {
+      const remaining = Math.max(0, categoryMax - categoryCount);
+      const remainingRatio = remaining / categoryMax;
+      score += Math.round(remainingRatio * 300);
+      reasons.push(`${categoryCount}/${categoryMax} ${categoryLabel} diese Woche`);
+    } else {
+      reasons.push(
+        otherCourses.length === 0
+          ? 'Diese Woche noch keine Einsätze'
+          : `${otherCourses.length} ${otherCourses.length === 1 ? 'Einsatz' : 'Einsätze'} (${weeklyHours.toFixed(1).replace('.0', '')} Std.)`
+      );
+    }
+
+    score -= Math.round(weeklyHours * 22);
+
+    // 5. Role & in-house context for Karma-Yogis / Langzeit-Mithelfer
+    if (roleLabel === 'Karma-Yogi' || roleLabel === 'Langzeit-Mithelfer') {
+      if (hasStayDates && isWithinStayWindow) {
+        score += 180;
+        const endPart = teacher.stayEndDate
+          ? `bis ${teacher.stayEndDate.split('-').reverse().slice(0, 2).join('.')}.`
+          : 'im Haus';
+        reasons.push(`${roleLabel} (${endPart})`);
+      } else if (!hasStayDates) {
+        score += 40;
+        reasons.push(`${roleLabel} (Zeitraum offen)`);
+      }
+    } else if (roleLabel === 'Gast im Haus') {
+      if (teacher.availabilityMode === 'seminar_only') {
+        score -= 120;
+      }
+      if (hasStayDates && isWithinStayWindow) {
+        reasons.push('Aktuell im Haus');
+      }
+    }
+
+    // 6. Soft conflicts penalty
+    score -= softConflicts.length * 250;
+
+    // 7. Determine Suitability Tier
+    let tier: SuitabilityTier;
+    let tierLabel: string;
+
+    if (nonRelaxableBlockers.length > 0) {
+      tier = 'unavailable';
+      tierLabel = 'Nicht verfügbar';
+      score -= 100000 + nonRelaxableBlockers.length * 10000;
+    } else if (relaxableWarnings.length > 0) {
+      tier = 'conditional';
+      if (hasPrimaryReservedConflict && !hasWeeklyLimitConflict && !hasLevelConflict && !hasConsecutiveConflict) {
+        tierLabel = 'Gute Alternative';
+        score -= 12000;
+      } else if (hasWeeklyLimitConflict) {
+        tierLabel = 'Wochenlimit erreicht';
+        // Slight preference for Narayani/burnie/Abha on 4th yoga class per official exception rule
+        const isOfficialFourYogaException =
+          category === 'yoga' &&
+          yogaCount === 3 &&
+          (teacherNameLower.includes('narayani') || teacherNameLower.includes('burnie') || teacherNameLower.includes('abha'));
+        score -= isOfficialFourYogaException ? 14000 : 18000;
+        if (isOfficialFourYogaException) {
+          tierLabel = 'Ausnahme (4. Yoga)';
+        }
+      } else {
+        tierLabel = 'Bedingt geeignet';
+        score -= 20000;
+      }
+    } else if (isPrimaryForSlot || (softConflicts.length === 0 && score >= 260)) {
+      tier = 'ideal';
+      tierLabel = isPrimaryForSlot ? 'Top-Vorschlag (1. Wahl)' : 'Sehr gut geeignet';
+    } else {
+      tier = 'good';
+      tierLabel = 'Gut geeignet';
+    }
+
+    results.push({
+      teacher,
+      rank: 0,
+      score,
+      tier,
+      tierLabel,
+      roleLabel,
+      reasons: reasons.slice(0, 3),
+      warnings,
+      blockers: nonRelaxableBlockers.map(formatShortBlocker),
+      stats: {
+        weeklyHours: Math.round(weeklyHours * 10) / 10,
+        categoryCount,
+        categoryMax,
+        categoryLabel,
+        sameDayCount: sameDayCourses.length
+      },
+      isPrimaryForSlot,
+      isInSuggestionPool
+    });
+  }
+
+  const tierWeight: Record<SuitabilityTier, number> = {
+    ideal: 0,
+    good: 1,
+    conditional: 2,
+    unavailable: 3
+  };
+
+  results.sort((a, b) => {
+    if (tierWeight[a.tier] !== tierWeight[b.tier]) {
+      return tierWeight[a.tier] - tierWeight[b.tier];
+    }
+    if (b.score !== a.score) return b.score - a.score;
+    return a.teacher.name.localeCompare(b.teacher.name, 'de');
+  });
+
+  // Ensure the #1 conflict-free candidate is always promoted to 'ideal' if none crossed the score threshold
+  if (results.length > 0 && results[0].tier === 'good') {
+    results[0].tier = 'ideal';
+    results[0].tierLabel = 'Top-Vorschlag';
+  }
+
+  results.forEach((item, idx) => {
+    item.rank = idx + 1;
+  });
+
+  return results;
 }

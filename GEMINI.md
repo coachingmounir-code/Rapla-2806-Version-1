@@ -3,6 +3,9 @@ description: Wichtige Notizen und Regeln für das Rapla Projekt
 always_on: true
 ---
 
+# Automatisches Live-Deployment (immer verbindlich!)
+- Für **alle Aufträge und Änderungen** in diesem Projekt (`Rapla 2.0`) gilt: Änderungen **immer direkt bauen (`npm run check && npm run build:mittwald`), verpacken (`node infra/mittwald/compose.mjs ... --release`), per `rsync` über `mittwald-yvn` nach `/home/p-kgnqd7/html/rapla-2/` hochladen, den Live-Container `rapla-app` über die Mittwald API v2 aktualisieren und `https://yvn-orga.de/rapla/api/health` prüfen**, sodass jede Änderung sofort live unter `https://yvn-orga.de/rapla/` sichtbar ist. Verbindungs- und Stack-IDs stehen in `../MITTWALD_CONNECTION.md`.
+
 # Hausführungen
 Bitte merken: Ab KW 41 gibt es wieder Hausführungen. 
 Diese finden wie in der Vergangenheit auch zu den üblichen Zeiten statt.
@@ -39,9 +42,14 @@ Bitte bei zukünftigen Zuweisungen und Planungen entsprechend beachten!
       - An jedem dieser Tage finden ausschließlich drei Formate im **Radha Krishna Raum (`room-2`)** statt: **13:00–14:30 Yogastunde**, **19:30–20:00 Om Namo Narayanaya**, **20:00 Satsang** (bis 21:00 Uhr; Samstag bis 22:00 Uhr).
       - **Mittwoch, 09.12.2026** ist komplett frei (keine Termine).
       - Alle Slots vom 07.12. bis 12.12. bleiben **ohne automatische Lehrkraft-Zuweisung** (`teacherId: null`, manuelle Besetzung).
+  - Speziell für **KW 1 (01.01. – 07.01.2027) & Übergang KW 2 (08.01.2027)**:
+    - **Bereits eingetragene Stunden unbedingt beachten & beibehalten**: Alle in KW 1 bereits manuell eingetragenen Stunden (u. a. Ute Prabhunivasa Sa 02.01. 16:15 Mittelstufe, So 03.01. 16:30 Anfänger Ankommensstunde, Mo 04.01. 16:15 Mittelstufe; Carina van Anken So 03.01. 09:15 Yoga mit Pilates Variationen Anfänger) müssen bei der Planung unbedingt erhalten und berücksichtigt werden.
+    - **Dirk Roth (`02.01. – 08.01.2027`, inklusive beider Tage)**: Kann in diesem Zeitraum **täglich eine Yogastunde** geben (Sa 02.01. bis Do 07.01. in KW 1 sowie Fr 08.01. in KW 2).
+    - **Monika Adele Camara / Camara (`03.01. – 07.01.2027`, inklusive beider Tage)**: Kann in KW 1 (So 03.01. bis Do 07.01.) für **Yogastunden** eingeteilt werden – **keine Mittelstufe**, sondern ausschließlich **Anfängerkurse, Rücken- oder yogatherapeutische Stunden** (max. 1 Yogastunde pro Tag).
 
 # Sevaka-Regeln
-- Teresa: Bis auf weiteres komplett herausgenommen (wird für keine Stunden oder Dienste eingeteilt).
+- Teresa: Kann aktuell einmal wöchentlich für das Om Namo Narayanaya eingeteilt werden; ansonsten wird sie für nichts eingeteilt (donnerstags frei).
+- Suryani: Wird bevorzugt am Samstag für das Om Namo Narayanaya eingeteilt (max. 1x/Woche ONN, montags frei, ansonsten keine Stunden/Dienste).
 - Harishakti: Komplett herausgenommen (nicht mehr Teil des Teams, kann nicht mehr unterrichten und wird für keine Stunden oder Dienste eingeteilt).
 - Ulrich: Komplett herausgenommen (nicht mehr Teil des Teams, kann nicht mehr unterrichten und wird für keine Stunden oder Dienste eingeteilt).
 - Adam: Komplett herausgenommen (nicht mehr Teil des Teams / unterrichtet nicht mehr, spielt in der Wochenplanung keine Rolle mehr und wird für keine Stunden oder Dienste eingeteilt).
@@ -49,6 +57,7 @@ Bitte bei zukünftigen Zuweisungen und Planungen entsprechend beachten!
   - Hat ab sofort immer mittwochs und freitags ihren freien Tag (Seva-frei). An diesen beiden Tagen wird sie für keinerlei Stunden oder Dienste eingeteilt.
   - Sonntags hat sie dafür nicht mehr regulär frei.
   - Sie darf wöchentlich bis zu drei Anfänger-Yogastunden geben (an Tagen, an denen sie nicht frei hat).
+  - Donnerstag Vormittag (09:15 Uhr): **Mittelstufe** – fest vereinbarte Stunde (Anfängerstunde am Do 09:15 ist NICHT fest für Abha).
   - In den 4 Wochen der Yogalehrerausbildung (YLA: 30.08.2026 – 27.09.2026) steht sie komplett nicht zur Verfügung.
   - Seva-freie Zeiten: 23.11.2026 – 06.12.2026 (Sevafrei).
 - burnie:
@@ -68,11 +77,15 @@ Bitte bei zukünftigen Zuweisungen und Planungen entsprechend beachten!
   - Dienstags nachmittags kann er nicht eingeplant werden (12:00 – 18:30 Uhr).
   - Kann hin und wieder auch für die geführte Meditation sowie für Satsangs eingeplant werden.
 - Karuna:
-  - Freitag 16:30 Uhr: Mittelstufe (Ankommensstunde) – stets eingeplant / erste Wahl.
+  - Freitag 16:30 Uhr: **Anfänger (Ankommensstunde)** – fest vereinbart / erste Wahl, **außer Chandrashekara steht nicht für die Mittelstufe am Freitag 16:30 Uhr zur Verfügung** (er gibt nur Mittelstufen) – dann übernimmt Karuna stattdessen die **Mittelstufe (Ankommensstunde)** am Freitag 16:30 Uhr.
   - Samstag Vormittag (09:15 Uhr): Mittelstufe – stets eingeplant / erste Wahl.
   - Sonntag 16:30 Uhr: Mittelstufe (Ankommensstunde) – stets eingeplant / erste Wahl.
   - Dienstag Vormittag (09:15 Uhr): Anfängerstunde – stets eingeplant / erste Wahl.
+  - Abend-Satsangs (20:00 Uhr, Mi–So): fest vereinbarte Slots (bei Abwesenheit laut Seva-Frei-Kalender automatische Vertretung, Häkchen bleibt erhalten).
   - Seva-Frei-Bedingung & Fest vereinbarte Slots: Wenn sie im Seva-Frei-Kalender als abwesend / fehlend eingetragen ist (z. B. Seva-frei, Urlaub, krank, Seminartage, Seva außer Haus etc.), kann und darf sie für KEINEN Slot an diesem Tag eingeteilt werden – auch nicht für fest vereinbarte Stunden (z. B. am 07.11. Seva außer Haus -> keinerlei Einteilung). Der Seva-Frei-Kalender hat stets Vorrang. Ansonsten ist sie für diese 4 genannten Slots stets die erste Wahl.
+- Narayani:
+  - Dienstag Nachmittag (16:15 Uhr): **Mittelstufe** – fest vereinbarte Stunde (Anfängerstunde am Di 16:15 ist NICHT fest für Narayani).
+  - Montag Abend (20:00 Uhr): **Satsang** – fest vereinbarter Slot (Häkchen bleibt erhalten).
 - Hu:
   - Alle bisherigen nicht einplanbaren Slots und Zeiten bleiben unverändert bestehen (u. a. dienstags & freitags frei, montags ab 12:00 Uhr und mittwochs bis 12:00 Uhr nicht einplanbar).
   - Vom **12.12.2026 bis 27.12.2026** zusätzlich **Sonntag vormittags** (vor 12:00 Uhr) nicht einplanbar.

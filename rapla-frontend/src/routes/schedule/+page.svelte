@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { appPath } from '$lib/paths';
   import { db, generateTeacherId, getNextWeekCode, SPECIAL_SCHULUNG_COURSES, OPEN_DAY_2026_W44_SATURDAY_COURSES, type Course, type Teacher, type Room, type WeekPlan } from '$lib/db';
-  import { validateAssignment, type ConflictMessage, getLocalDateForDay } from '$lib/planningEngine';
+  import { validateAssignment, validateRoomRules, adjustRoomsForRules, rankTeachersForCourse, type ConflictMessage, type TeacherRecommendation, getLocalDateForDay } from '$lib/planningEngine';
   import { EXCEL_ABSENCES } from '$lib/excel_absences';
   import { isDateInYlaRange } from '$lib/ylaData';
   import {
@@ -17,8 +18,13 @@
     type TeacherDeviation
   } from '$lib/whatsappNotifier';
   import sivanandaImg from '$lib/assets/sivananda.png';
+  import RoomOccupancyView from '$lib/components/RoomOccupancyView.svelte';
   import SeminarScheduleView from '$lib/components/SeminarScheduleView.svelte';
-  import { getSeminarsForWeek, getSeminarTransitionType, getSeminarSlotsForTeacherAndWeek, doesSeminarPersonMatchTeacher, type SeminarTeacherWeekSlot } from '$lib/seminarData';
+  import AshramCarCalendarView from '$lib/components/AshramCarCalendarView.svelte';
+  import AshramEBikeCalendarView from '$lib/components/AshramEBikeCalendarView.svelte';
+  import WochenplanPrintModal, { type PrintDayColumn } from '$lib/components/WochenplanPrintModal.svelte';
+  import { getStoredUserRole } from '$lib/authRole';
+  import { SEMINAR_ROOMS, getSeminarsForWeek, getSeminarTransitionType, getSeminarSlotsForTeacherAndWeek, getSeminarConflictForTeacher, doesSeminarPersonMatchTeacher, type SeminarTeacherWeekSlot } from '$lib/seminarData';
   import {
     getLocalTodayIso,
     getNextStartingSeminars,
@@ -151,6 +157,7 @@
   let editUpcomingNichtZahlend = $state(0);
   let editUpcomingMaxTN = $state(10);
   let editUpcomingLeader = $state('');
+  let editUpcomingRoomId = $state('');
 
   function refreshUpcomingSeminarsState() {
     deletedUpcomingIds = getDeletedUpcomingSeminarIds();
@@ -180,6 +187,7 @@
     editUpcomingNichtZahlend = sem.extraStat ?? 0;
     editUpcomingMaxTN = sem.maxTN;
     editUpcomingLeader = sem.leader;
+    editUpcomingRoomId = sem.roomId || '';
   }
 
   function saveEditUpcomingCard(semId: string) {
@@ -187,10 +195,12 @@
       currentTN: Math.max(0, Number(editUpcomingZahlend) || 0),
       extraStat: Math.max(0, Number(editUpcomingNichtZahlend) || 0),
       maxTN: Math.max(0, Number(editUpcomingMaxTN) || 0),
-      leader: editUpcomingLeader.trim()
+      leader: editUpcomingLeader.trim(),
+      roomId: editUpcomingRoomId
     });
     editingUpcomingSemId = null;
     refreshUpcomingSeminarsState();
+    loadData();
   }
 
   afterNavigate(({ to }) => {
@@ -217,26 +227,56 @@
   // Deriving active plan ID from URL query param
   let planId = $derived(page.url.searchParams.get('planId') || '');
 
-  // Tab switcher state: 'calendar' (Wochenplan) | 'seminare'
-  let scheduleTabParam = $derived(page.url.searchParams.get('tab') || '');
-  let activeScheduleTab = $state<'calendar' | 'seminare'>(
-    (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'seminare' || page.url.searchParams.get('tab') === 'seminar' || page.url.searchParams.get('tab') === 'seminarplan'))
-      ? 'seminare'
-      : 'calendar'
+  // Current user role (admin | viewer | team)
+  let userRole = $state<string>(
+    typeof window !== 'undefined' ? (getStoredUserRole() || '') : ''
   );
 
+  // Tab switcher state: 'calendar' (Wochenplan) | 'occupancy' (Raumbelegung) | 'seminare' | 'autoorga' | 'ebikeorga'
+  let scheduleTabParam = $derived(page.url.searchParams.get('tab') || '');
+  let activeScheduleTab = $state<'calendar' | 'occupancy' | 'seminare' | 'autoorga' | 'ebikeorga'>(
+    (typeof window !== 'undefined' &&
+      (page.url.searchParams.get('tab') === 'ebikeorga' || page.url.searchParams.get('tab') === 'ebike' || page.url.searchParams.get('tab') === 'ebike-orga' || page.url.searchParams.get('tab') === 'e-bike' || page.url.searchParams.get('tab') === 'ashram-ebike'))
+      ? 'ebikeorga'
+      : (typeof window !== 'undefined' &&
+          (page.url.searchParams.get('tab') === 'autoorga' || page.url.searchParams.get('tab') === 'auto' || page.url.searchParams.get('tab') === 'ashram-auto'))
+        ? 'autoorga'
+        : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'seminare' || page.url.searchParams.get('tab') === 'seminar' || page.url.searchParams.get('tab') === 'seminarplan'))
+          ? 'seminare'
+          : (typeof window !== 'undefined' && (page.url.searchParams.get('tab') === 'occupancy' || page.url.searchParams.get('tab') === 'rooms' || page.url.searchParams.get('tab') === 'raumbelegung'))
+            ? 'occupancy'
+            : 'calendar'
+  );
+  let selectedOccupancyRoomId = $state<string>(
+    (typeof window !== 'undefined' && page.url.searchParams.get('room')) ? page.url.searchParams.get('room')! : 'room-2'
+  );
+  let isOrgaOpen = $state(false);
+  let orgaDropdownRef: HTMLDivElement | null = $state(null);
+  let seminarScheduleViewRef = $state<{ openAddSlotModal: (prefill?: { dayIndex?: number; hour?: number; seminarId?: string }) => void } | null>(null);
+
   $effect(() => {
-    if (scheduleTabParam === 'seminare' || scheduleTabParam === 'seminar' || scheduleTabParam === 'seminarplan') {
+    if (scheduleTabParam === 'ebikeorga' || scheduleTabParam === 'ebike' || scheduleTabParam === 'ebike-orga' || scheduleTabParam === 'e-bike' || scheduleTabParam === 'ashram-ebike') {
+      if (activeScheduleTab !== 'ebikeorga') activeScheduleTab = 'ebikeorga';
+    } else if (scheduleTabParam === 'autoorga' || scheduleTabParam === 'auto' || scheduleTabParam === 'ashram-auto') {
+      if (activeScheduleTab !== 'autoorga') activeScheduleTab = 'autoorga';
+    } else if (scheduleTabParam === 'seminare' || scheduleTabParam === 'seminar' || scheduleTabParam === 'seminarplan') {
       if (activeScheduleTab !== 'seminare') activeScheduleTab = 'seminare';
+    } else if (scheduleTabParam === 'occupancy' || scheduleTabParam === 'rooms' || scheduleTabParam === 'raumbelegung') {
+      if (activeScheduleTab !== 'occupancy') activeScheduleTab = 'occupancy';
     } else if (scheduleTabParam === '' || scheduleTabParam === 'calendar' || scheduleTabParam === 'wochenplan') {
       if (activeScheduleTab !== 'calendar') {
         activeScheduleTab = 'calendar';
       }
     }
+    const rParam = page.url.searchParams.get('room');
+    if (rParam && rParam !== selectedOccupancyRoomId) {
+      selectedOccupancyRoomId = rParam;
+    }
   });
 
-  function switchScheduleTab(tab: 'calendar' | 'seminare') {
+  function switchScheduleTab(tab: 'calendar' | 'occupancy' | 'seminare' | 'autoorga' | 'ebikeorga', roomId?: string) {
     activeScheduleTab = tab;
+    if (roomId) selectedOccupancyRoomId = roomId;
     if (tab === 'calendar') {
       nowTick = Date.now();
       if (typeof window !== 'undefined') {
@@ -244,13 +284,29 @@
       }
     }
     const params = new URLSearchParams(page.url.searchParams);
-    if (tab === 'seminare') {
+    if (tab === 'occupancy') {
+      params.set('tab', 'occupancy');
+      if (roomId) params.set('room', roomId);
+    } else if (tab === 'seminare') {
       params.set('tab', 'seminare');
+      params.delete('room');
+    } else if (tab === 'autoorga') {
+      params.set('tab', 'autoorga');
+      params.delete('room');
+    } else if (tab === 'ebikeorga') {
+      params.set('tab', 'ebikeorga');
+      params.delete('room');
     } else {
       params.delete('tab');
+      params.delete('room');
     }
     goto(`?${params.toString()}`, { replaceState: true, noScroll: true, keepFocus: true });
   }
+
+  let occupancyCourses = $derived<Course[]>([
+    ...courses.filter(c => !c.isEndFriday && c.dayIndex !== 7),
+    ...endFridayCourses.map(c => ({ ...c, dayIndex: 7, isEndFriday: true }))
+  ]);
 
   // Filter states
   let selectedRoomFilter = $state('all');
@@ -289,6 +345,7 @@
   let editingCourse = $state<Course | null>(null);
   let editingCourseIsEndFriday = $state(false);
   let isFullscreen = $state(false);
+  let isPrintModalOpen = $state(false);
 
   // Quick Note Modal states for Agreed Slot
   let isQuickNoteModalOpen = $state(false);
@@ -334,6 +391,105 @@
   // Active validation conflicts for the selected teacher in the form
   let activeConflicts = $state<ConflictMessage[]>([]);
 
+  // Suggestion panel UI toggle states
+  let showAllSuggestions = $state(false);
+  let showUnavailableSuggestions = $state(false);
+
+  // Ranked teacher recommendations (Sevakas, Karma-Yogis, Langzeit-Mithelfer) for the currently edited/open slot
+  let rankedTeacherSuggestions = $derived.by<TeacherRecommendation[]>(() => {
+    if (!isModalOpen) return [];
+    const styleLower = (formStyle || '').toLowerCase();
+    const nameLower = (formName || '').toLowerCase();
+    if (styleLower === 'buffet' || nameLower.includes('vollwert-buffet') || nameLower.includes('vollwertbuffet')) {
+      return [];
+    }
+    if (!formStartTime || !formEndTime || !formStartTime.includes(':') || !formEndTime.includes(':')) {
+      return [];
+    }
+    void registeredSeminars;
+    void upcomingOverrides;
+
+    const tempCourse: Course = {
+      id: editingCourse?.id || 'temp',
+      name: formName || 'Yogastunde',
+      style: formStyle || 'Hatha',
+      dayOfWeek: Number(formDayOfWeek),
+      startTime: formStartTime,
+      endTime: formEndTime,
+      roomId: formRoomId,
+      teacherId: null,
+      isAiPlanned: false,
+      status: editingCourse?.status || 'draft',
+      isFixedAgreement: formIsFixedAgreement,
+      agreedTeacherId: formAgreedTeacherId || editingCourse?.agreedTeacherId || null,
+      agreedTeacherName: editingCourse?.agreedTeacherName
+    };
+
+    const targetCourses = (formIsEndFriday && nextPlan) ? (nextPlan.courses || endFridayCourses) : courses;
+    const targetSeminarLeaders = (formIsEndFriday && nextPlan) ? (nextPlan.seminarLeaderIds || []) : (currentPlan?.seminarLeaderIds || []);
+    const targetWeekCode = (formIsEndFriday && nextPlan) ? nextPlan.targetWeekCode : currentPlan?.targetWeekCode;
+
+    return rankTeachersForCourse(
+      tempCourse,
+      targetCourses,
+      teachers,
+      targetSeminarLeaders,
+      targetWeekCode,
+      cachedAbsences
+    );
+  });
+
+  let bestSuggestions = $derived<TeacherRecommendation[]>(
+    rankedTeacherSuggestions.filter(r => r.tier === 'ideal' || r.tier === 'good')
+  );
+  let conditionalSuggestions = $derived<TeacherRecommendation[]>(
+    rankedTeacherSuggestions.filter(r => r.tier === 'conditional')
+  );
+  let unavailableSuggestions = $derived<TeacherRecommendation[]>(
+    rankedTeacherSuggestions.filter(r => r.tier === 'unavailable')
+  );
+  let visiblePrimarySuggestions = $derived.by<TeacherRecommendation[]>(() => {
+    const combined = [...bestSuggestions, ...conditionalSuggestions];
+    return showAllSuggestions ? combined : combined.slice(0, 5);
+  });
+  let totalActionableSuggestionsCount = $derived(bestSuggestions.length + conditionalSuggestions.length);
+
+  let otherSelectableTeachers = $derived.by<Teacher[]>(() => {
+    const rankedIds = new Set(rankedTeacherSuggestions.map(r => r.teacher.id));
+    return teachers.filter(t => !rankedIds.has(t.id));
+  });
+
+  function selectSuggestedTeacher(rec: TeacherRecommendation) {
+    formTeacherId = rec.teacher.id;
+    formCustomTeacherName = rec.teacher.name;
+    if (formIsFixedAgreement && !formAgreedTeacherId) {
+      formAgreedTeacherId = rec.teacher.id;
+    }
+  }
+
+  function formatRecommendationOptionLabel(rec: TeacherRecommendation): string {
+    const prefix = rec.rank === 1 && (rec.tier === 'ideal' || rec.tier === 'good')
+      ? '⭐ 1.'
+      : rec.tier === 'unavailable'
+        ? '✕'
+        : `${rec.rank}.`;
+    const loadPart = rec.stats.categoryMax !== null
+      ? `${rec.stats.categoryCount}/${rec.stats.categoryMax} ${rec.stats.categoryLabel}`
+      : `${rec.stats.weeklyHours} Std.`;
+    if (rec.tier === 'unavailable') {
+      const reason = rec.blockers[0] || 'Nicht verfügbar';
+      return `${prefix} ${rec.teacher.name} (${rec.roleLabel} · ${reason})`;
+    }
+    const fitShort = rec.isPrimaryForSlot
+      ? '1. Wahl'
+      : rec.tier === 'ideal'
+        ? 'Sehr gut'
+        : rec.tier === 'good'
+          ? 'Gut geeignet'
+          : rec.tierLabel;
+    return `${prefix} ${rec.teacher.name} (${rec.roleLabel} · ${fitShort} · ${loadPart})`;
+  }
+
   const DAYS = [
     { dayIndex: 0, value: 5, label: 'Freitag', isStartFriday: true, isEndFriday: false },
     { dayIndex: 1, value: 6, label: 'Samstag', isStartFriday: false, isEndFriday: false },
@@ -347,6 +503,22 @@
 
   let formDayOfWeek = $derived(DAYS[formDayIndex]?.value ?? 1);
   let formIsEndFriday = $derived(DAYS[formDayIndex]?.isEndFriday ?? false);
+
+  let activeWeekCodeForPrint = $derived(
+    currentPlan?.targetWeekCode || getWeekCode(getMondayOfCurrentWeek())
+  );
+  let activeWeekNumberForPrint = $derived(
+    currentPlan?.targetWeekCode
+      ? parseInt(currentPlan.targetWeekCode.split('-W')[1], 10)
+      : getWeekNumber(getMondayOfCurrentWeek())
+  );
+  let printDayColumns = $derived<PrintDayColumn[]>(
+    DAYS.map(day => ({
+      ...day,
+      dateStr: getDayDateString(day.value, day.isEndFriday),
+      isoDate: getLocalDateForDay(activeWeekCodeForPrint, day.value, day.isEndFriday)
+    }))
+  );
 
   const YOGA_STYLES = ['Hatha', 'Vinyasa', 'Yin', 'Meditation', 'Entspannung', 'Power Yoga', 'Kundalini', 'Sonstiges', 'Buffet', 'Schulung', 'Puja'];
 
@@ -496,7 +668,7 @@
   function navigateWeek(direction: number) {
     currentWeekOffset += direction;
     if (planId) {
-      goto('/schedule');
+      goto(appPath('/schedule'));
     } else {
       loadData();
     }
@@ -505,7 +677,7 @@
   function goToCurrentWeek() {
     currentWeekOffset = 0;
     if (planId) {
-      goto('/schedule');
+      goto(appPath('/schedule'));
     } else {
       loadData();
     }
@@ -520,7 +692,7 @@
     const weekDiff = Math.round((targetMonday.getTime() - baseMonday.getTime()) / (7 * 86400000));
     currentWeekOffset = weekDiff;
     if (planId) {
-      goto('/schedule');
+      goto(appPath('/schedule'));
     } else {
       loadData();
     }
@@ -883,6 +1055,8 @@
         if (a.dayOfWeek !== b.dayOfWeek) return a.dayOfWeek - b.dayOfWeek;
         return a.startTime.localeCompare(b.startTime);
       });
+      // Automatically adapt rooms of newly built blank week plans to active seminars (including rooms set in Kommende Seminare)
+      adjustRoomsForRules(foundPlan.courses, teachers, weekCode);
     }
 
     const syncedFixed = syncCanonicalFixedSlotsToPlan(foundPlan, weekPlans);
@@ -971,39 +1145,149 @@
     db.addWeekPlan(newPlan);
     loadData();
     
-    goto(`/ai-planning?planId=${newPlan.id}`);
+    goto(appPath(`/ai-planning?planId=${newPlan.id}`));
   }
 
   function selectPlan(plan: WeekPlan) {
     if (plan.status === 'approved') {
-      goto(`/schedule?planId=${plan.id}`);
+      goto(appPath(`/schedule?planId=${plan.id}`));
     } else {
-      goto(`/ai-planning?planId=${plan.id}`);
+      goto(appPath(`/ai-planning?planId=${plan.id}`));
     }
   }
 
-  // Check conflicts for a course displayed in the list (supports both main week and End-Freitag)
+  // Check conflicts for a course displayed in the list (supports both main week and End-Freitag,
+  // including room & Seminarleiter conflicts from Kommende Seminare even on unassigned or custom-teacher slots)
   function getCourseConflicts(course: Course, isEndFriday: boolean = false): ConflictMessage[] {
-    if (!course.teacherId) return [];
-    const teacher = teachers.find(t => t.id === course.teacherId);
-    if (!teacher) return [];
-    if (isEndFriday && nextPlan) {
-      return validateAssignment(teacher, course, nextPlan.courses || endFridayCourses, nextPlan.seminarLeaderIds || [], nextPlan.targetWeekCode, teachers, cachedAbsences);
+    // Subscribe reactively to seminar changes & upcoming overrides
+    const currentSeminars = registeredSeminars;
+    void upcomingOverrides;
+
+    const targetCourses = (isEndFriday && nextPlan) ? (nextPlan.courses || endFridayCourses) : courses;
+    const targetSeminarLeaders = (isEndFriday && nextPlan) ? (nextPlan.seminarLeaderIds || []) : (currentPlan?.seminarLeaderIds || []);
+    const targetWeekCode = (isEndFriday && nextPlan) ? nextPlan.targetWeekCode : currentPlan?.targetWeekCode;
+
+    const teacher = course.teacherId ? teachers.find(t => t.id === course.teacherId) : undefined;
+    if (teacher) {
+      return validateAssignment(teacher, course, targetCourses, targetSeminarLeaders, targetWeekCode, teachers, cachedAbsences);
     }
-    return validateAssignment(teacher, course, courses, currentPlan?.seminarLeaderIds || [], currentPlan?.targetWeekCode, teachers, cachedAbsences);
+
+    const conflicts: ConflictMessage[] = validateRoomRules(course, targetCourses, teachers, targetWeekCode);
+    const customName = (course.teacherName || '').trim();
+    if (
+      customName &&
+      customName !== '! YL #' &&
+      customName !== 'Offen' &&
+      customName !== 'Unbesetzt' &&
+      targetWeekCode
+    ) {
+      const semConflict = getSeminarConflictForTeacher(
+        customName,
+        course.dayOfWeek,
+        course.startTime,
+        course.endTime,
+        targetWeekCode,
+        course.name,
+        course.teacherId || undefined,
+        false,
+        currentSeminars
+      );
+      if (semConflict) {
+        conflicts.push({
+          type: 'hard',
+          message: `${customName} ist zeitgleich im Seminar „${semConflict.seminarShortTitle}“ („${semConflict.slotTitle}“ von ${semConflict.timeRange}) eingeteilt und steht im Wochenplan nicht zur Verfügung.`
+        });
+      }
+    }
+    return conflicts;
   }
 
-  // Reactively validate the form selection
+  interface WeekSeminarConflictEntry {
+    course: Course;
+    isEndFriday: boolean;
+    dayLabel: string;
+    message: string;
+    isRoomConflict: boolean;
+  }
+
+  let weekSeminarConflicts = $derived.by<WeekSeminarConflictEntry[]>(() => {
+    void registeredSeminars;
+    void upcomingOverrides;
+    const items: WeekSeminarConflictEntry[] = [];
+    const dowLabels: Record<number, string> = { 0: 'So.', 1: 'Mo.', 2: 'Di.', 3: 'Mi.', 4: 'Do.', 5: 'Fr.', 6: 'Sa.' };
+
+    const inspectList = (list: Course[], isEndFr: boolean) => {
+      for (const c of list) {
+        if (isBuffetSlot(c)) continue;
+        const hardSemConflicts = getCourseConflicts(c, isEndFr).filter(
+          (msg) => msg.type === 'hard' && msg.message.toLowerCase().includes('seminar')
+        );
+        for (const hc of hardSemConflicts) {
+          items.push({
+            course: c,
+            isEndFriday: isEndFr,
+            dayLabel: isEndFr ? 'End-Fr.' : (dowLabels[c.dayOfWeek] || ''),
+            message: hc.message,
+            isRoomConflict: hc.message.toLowerCase().includes('raumkonflikt')
+          });
+        }
+      }
+    };
+
+    inspectList(courses, false);
+    inspectList(endFridayCourses, true);
+    return items;
+  });
+
+  function autoResolveSeminarRoomConflicts() {
+    let adjustedCount = 0;
+
+    const adjustPlan = (plan: WeekPlan | null) => {
+      if (!plan || !plan.targetWeekCode) return;
+      const cloned: WeekPlan = JSON.parse(JSON.stringify(plan));
+      const beforeRooms = new Map(cloned.courses.map((c) => [c.id, c.roomId]));
+      adjustRoomsForRules(cloned.courses, teachers, cloned.targetWeekCode);
+      let planChanged = false;
+      for (const c of cloned.courses) {
+        if (beforeRooms.get(c.id) !== c.roomId) {
+          c.isManuallyEdited = true;
+          c.lastEditedAt = new Date().toISOString();
+          adjustedCount++;
+          planChanged = true;
+        }
+      }
+      if (planChanged) {
+        cloned.hasManualEdits = true;
+        cloned.lastEditedAt = new Date().toISOString();
+        if (db.getWeekPlan(cloned.id)) {
+          db.updateWeekPlan(cloned);
+        } else {
+          db.addWeekPlan(cloned);
+        }
+      }
+    };
+
+    if (weekSeminarConflicts.some((item) => item.isRoomConflict && !item.isEndFriday)) {
+      adjustPlan(currentPlan);
+    }
+    if (weekSeminarConflicts.some((item) => item.isRoomConflict && item.isEndFriday)) {
+      adjustPlan(nextPlan);
+    }
+
+    loadData();
+    if (adjustedCount > 0) {
+      syncFeedback = `✅ ${adjustedCount} ${adjustedCount === 1 ? 'Kursraum wurde' : 'Kursräume wurden'} automatisch auf freie Ausweichräume ohne Seminar-Überschneidung umgestellt.`;
+      setTimeout(() => { syncFeedback = null; }, 5000);
+    } else {
+      syncFeedback = 'ℹ️ Für die verbleibenden Raumkonflikte wurde kein freier Ausweichraum gefunden — bitte Raum manuell prüfen.';
+      setTimeout(() => { syncFeedback = null; }, 5000);
+    }
+  }
+
+  // Reactively validate the form selection (both teacher & seminar room conflicts)
   $effect(() => {
-    if (!formTeacherId) {
-      activeConflicts = [];
-      return;
-    }
-    const selectedTeacher = teachers.find(t => t.id === formTeacherId);
-    if (!selectedTeacher) {
-      activeConflicts = [];
-      return;
-    }
+    const currentSeminars = registeredSeminars;
+    void upcomingOverrides;
 
     // Create a temporary mock course matching form inputs to validate
     const tempCourse: Course = {
@@ -1015,15 +1299,49 @@
       endTime: formEndTime,
       roomId: formRoomId,
       teacherId: formTeacherId,
+      teacherName: formCustomTeacherName.trim() || undefined,
       isAiPlanned: false,
       status: 'draft'
     };
 
-    if (formIsEndFriday && nextPlan) {
-      activeConflicts = validateAssignment(selectedTeacher, tempCourse, nextPlan.courses || endFridayCourses, nextPlan.seminarLeaderIds || [], nextPlan.targetWeekCode, teachers, cachedAbsences);
-    } else {
-      activeConflicts = validateAssignment(selectedTeacher, tempCourse, courses, currentPlan?.seminarLeaderIds || [], currentPlan?.targetWeekCode, teachers, cachedAbsences);
+    const targetCourses = (formIsEndFriday && nextPlan) ? (nextPlan.courses || endFridayCourses) : courses;
+    const targetSeminarLeaders = (formIsEndFriday && nextPlan) ? (nextPlan.seminarLeaderIds || []) : (currentPlan?.seminarLeaderIds || []);
+    const targetWeekCode = (formIsEndFriday && nextPlan) ? nextPlan.targetWeekCode : currentPlan?.targetWeekCode;
+
+    const selectedTeacher = formTeacherId ? teachers.find(t => t.id === formTeacherId) : undefined;
+    if (selectedTeacher) {
+      activeConflicts = validateAssignment(selectedTeacher, tempCourse, targetCourses, targetSeminarLeaders, targetWeekCode, teachers, cachedAbsences);
+      return;
     }
+
+    const combined: ConflictMessage[] = validateRoomRules(tempCourse, targetCourses, teachers, targetWeekCode);
+    const customTrimmed = formCustomTeacherName.trim();
+    if (
+      customTrimmed &&
+      customTrimmed !== '! YL #' &&
+      customTrimmed !== 'Offen' &&
+      customTrimmed !== 'Unbesetzt' &&
+      targetWeekCode
+    ) {
+      const semConflict = getSeminarConflictForTeacher(
+        customTrimmed,
+        tempCourse.dayOfWeek,
+        tempCourse.startTime,
+        tempCourse.endTime,
+        targetWeekCode,
+        tempCourse.name,
+        undefined,
+        false,
+        currentSeminars
+      );
+      if (semConflict) {
+        combined.push({
+          type: 'hard',
+          message: `${customTrimmed} ist zeitgleich im Seminar „${semConflict.seminarShortTitle}“ („${semConflict.slotTitle}“ von ${semConflict.timeRange}) eingeteilt und steht im Wochenplan nicht zur Verfügung.`
+        });
+      }
+    }
+    activeConflicts = combined;
   });
 
   function toggleSeminarLeader(teacherId: string) {
@@ -1041,20 +1359,40 @@
     loadData();
   }
 
-  function openAddModal() {
+  function getDefaultCourseTimesForHour(hour?: number): { start: string; end: string } {
+    if (hour === undefined || Number.isNaN(hour)) {
+      return { start: '09:00', end: '10:30' };
+    }
+    const clampedHour = Math.max(0, Math.min(23, Math.floor(hour)));
+    const start = `${String(clampedHour).padStart(2, '0')}:00`;
+    if (clampedHour >= 23) {
+      return { start, end: '23:45' };
+    }
+    if (clampedHour === 6 || clampedHour === 7 || clampedHour === 20 || clampedHour === 21 || clampedHour === 22) {
+      return { start, end: `${String(clampedHour + 1).padStart(2, '0')}:00` };
+    }
+    return { start, end: `${String(clampedHour + 1).padStart(2, '0')}:30` };
+  }
+
+  function openAddModal(prefill?: { dayIndex?: number; hour?: number }) {
     editingCourse = null;
     editingCourseIsEndFriday = false;
+    const times = getDefaultCourseTimesForHour(prefill?.hour);
     formName = '';
     formStyle = 'Hatha';
-    formDayIndex = 3; // Montag
-    formStartTime = '09:00';
-    formEndTime = '10:30';
-    formRoomId = rooms[0]?.id || '';
+    formDayIndex = prefill?.dayIndex ?? 3; // Default: Montag
+    formStartTime = times.start;
+    formEndTime = times.end;
+    formRoomId = (selectedRoomFilter !== 'all' && rooms.some(r => r.id === selectedRoomFilter))
+      ? selectedRoomFilter
+      : (rooms[0]?.id || '');
     formTeacherId = null;
     formCustomTeacherName = '';
     formIsFixedAgreement = false;
     formAgreedTeacherId = null;
     formAgreementNotes = '';
+    showAllSuggestions = false;
+    showUnavailableSuggestions = false;
     isModalOpen = true;
   }
 
@@ -1085,6 +1423,8 @@
       ? (course.agreedTeacherId || formTeacherId || null)
       : (formTeacherId || null);
     formAgreementNotes = course.agreementNotes || '';
+    showAllSuggestions = false;
+    showUnavailableSuggestions = false;
     isModalOpen = true;
   }
 
@@ -1172,18 +1512,19 @@
     }
     if (formStartTime >= formEndTime) return alert('Endzeit muss nach Startzeit liegen');
 
-    // Only prompt for hard conflicts when assigning/changing the teacher or changing day/time,
-    // so simple course renames or room/note adjustments never get blocked by an unexpected confirm dialog
-    const teacherOrTimeChanged =
+    // Prompt for hard conflicts when assigning/changing teacher, room, day, or time
+    const teacherRoomOrTimeChanged =
       !editingCourse ||
       formTeacherId !== editingCourse.teacherId ||
+      formCustomTeacherName.trim() !== (editingCourse.teacherName || '').trim() ||
+      formRoomId !== editingCourse.roomId ||
       Number(formDayOfWeek) !== editingCourse.dayOfWeek ||
       formIsEndFriday !== editingCourseIsEndFriday ||
       formStartTime !== editingCourse.startTime ||
       formEndTime !== editingCourse.endTime;
 
     const hardConflicts = activeConflicts.filter(c => c.type === 'hard');
-    if (hardConflicts.length > 0 && teacherOrTimeChanged) {
+    if (hardConflicts.length > 0 && teacherRoomOrTimeChanged) {
       const reasons = hardConflicts.map(c => '- ' + c.message).join('\n');
       const proceed = confirm(
         'Achtung: Es gibt harte Konflikte bei dieser Zuweisung:\n' +
@@ -1689,6 +2030,19 @@
   }
 </script>
 
+<svelte:window 
+  onclick={(e) => {
+    if (isOrgaOpen && orgaDropdownRef && !orgaDropdownRef.contains(e.target as Node)) {
+      isOrgaOpen = false;
+    }
+  }}
+  onkeydown={(e) => {
+    if (e.key === 'Escape' && isOrgaOpen) {
+      isOrgaOpen = false;
+    }
+  }}
+/>
+
 {#if activeScheduleTab === 'calendar' && (nextEightSeminars.length > 0 || deletedUpcomingSeminars.length > 0)}
   <section class="upcoming-eight-showcase" aria-label="Die nächsten {upcomingPreviewLimit} kommenden Seminare">
     <div class="u8-header">
@@ -1730,17 +2084,9 @@
             🚫 Storniert ({deletedUpcomingSeminars.length})
           </button>
         {/if}
-        <a href="/" class="u8-all-seminars-link" title="Alle kommenden Seminare anzeigen">
+        <a href={appPath('/')} class="u8-all-seminars-link" title="Alle kommenden Seminare anzeigen">
           Alle kommenden Seminare →
         </a>
-        <button
-          type="button"
-          class="u8-all-seminars-link"
-          onclick={() => window.dispatchEvent(new CustomEvent('open-upcoming-seminars-popup'))}
-          title="Kommende Seminare als Pop-up-Fenster öffnen"
-        >
-          🪷 Pop-up öffnen
-        </button>
         <button
           type="button"
           class="u8-collapse-btn"
@@ -1839,7 +2185,7 @@
                   type="button"
                   class="u8-card-icon-btn edit"
                   onclick={() => (editingUpcomingSemId === sem.id ? (editingUpcomingSemId = null) : openEditUpcomingCard(sem))}
-                  title="Anmeldezahlen (Zahlend / Nicht zahlend) oder Seminarleitung bearbeiten"
+                  title="Anmeldezahlen (Zahlend / Nicht zahlend), Seminarleitung oder Raum bearbeiten"
                 >
                   ✏️
                 </button>
@@ -1880,6 +2226,13 @@
                 </div>
               {/if}
 
+              {#if sem.roomName}
+                <div class="u8-room-row" title="Zugewiesener Seminarraum (wird bei der Wochenplanung beachtet)">
+                  <span>🏛️</span>
+                  <span>{sem.roomName}</span>
+                </div>
+              {/if}
+
               {#if editingUpcomingSemId === sem.id}
                 <div class="u8-inline-edit-box">
                   <div class="u8-inline-edit-grid">
@@ -1899,6 +2252,15 @@
                   <label class="u8-inline-leader-field">
                     <span>Seminarleitung</span>
                     <input type="text" placeholder="Name der Seminarleitung (leer = offen)" bind:value={editUpcomingLeader} />
+                  </label>
+                  <label class="u8-inline-leader-field">
+                    <span>Raum</span>
+                    <select bind:value={editUpcomingRoomId}>
+                      <option value="">-- Kein Raum festgelegt --</option>
+                      {#each SEMINAR_ROOMS as rm (rm.id)}
+                        <option value={rm.id}>{rm.icon} {rm.name}</option>
+                      {/each}
+                    </select>
                   </label>
                   <div class="u8-inline-edit-actions">
                     <button type="button" class="u8-save-edit-btn" onclick={() => saveEditUpcomingCard(sem.id)}>
@@ -1955,7 +2317,6 @@
         </span>
       {/if}
     </h1>
-    <p>Yoga-Kurse und Lehrerzuweisungen planen, genehmigen und für das Team veröffentlichen.</p>
   </div>
   <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
     {#if currentPlan}
@@ -1978,29 +2339,32 @@
         <span>{currentPlan.isManualOnly ? '🔒 Manuell (Geschützt)' : '🔓 Auto-Updates erlaubt'}</span>
       </label>
     {/if}
-    <a href="/yla" class="btn btn-secondary" title="Zur Yogalehrer-Ausbildungsplanung (YLA)">
-      <span>🧘‍♂️</span> 4-Wochen YLA
-    </a>
     <button class="btn btn-secondary" onclick={handleSync} disabled={isSyncing} title="Lädt den neuesten Stand aus dem System">
       <span class:icon-spin={isSyncing}>🔄</span> {isSyncing ? 'Synchronisiere...' : 'Synchronisieren'}
     </button>
     <button class="btn btn-secondary" onclick={() => openQuickAddPersonModal(false)} title="Schnell einen neuen Karma-Yogi oder Gast anlegen">
       <span>✨</span> Person erfassen
     </button>
-    <button class="btn btn-primary" onclick={openAddModal}>
-      <span>➕</span> Kurs hinzufügen
-    </button>
+    {#if activeScheduleTab === 'seminare'}
+      <button class="btn btn-primary" onclick={() => seminarScheduleViewRef?.openAddSlotModal()}>
+        <span>➕</span> Slot hinzufügen
+      </button>
+    {:else}
+      <button class="btn btn-primary" onclick={() => openAddModal()}>
+        <span>➕</span> Kurs hinzufügen
+      </button>
+    {/if}
   </div>
 </div>
 
-<!-- Main Navigation Tabs: Wochenplan & Seminare -->
+<!-- Main Navigation Tabs: Wochenplan, Seminare & Orga -->
 <div class="schedule-view-tabs-container">
   <div class="schedule-view-tabs-nav">
     <button 
       type="button" 
       class="schedule-view-tab-btn" 
       class:active={activeScheduleTab === 'calendar'}
-      onclick={() => switchScheduleTab('calendar')}
+      onclick={() => { switchScheduleTab('calendar'); isOrgaOpen = false; }}
     >
       <span class="tab-icon">📅</span>
       <span class="tab-label">Wochenplan</span>
@@ -2009,7 +2373,7 @@
       type="button" 
       class="schedule-view-tab-btn seminar-tab-btn" 
       class:active={activeScheduleTab === 'seminare'}
-      onclick={() => switchScheduleTab('seminare')}
+      onclick={() => { switchScheduleTab('seminare'); isOrgaOpen = false; }}
       title="Zur Seminarplanung & Ferienwochen dieser Woche"
     >
       <span class="tab-icon">🧘‍♀️</span>
@@ -2023,6 +2387,78 @@
         </span>
       {/if}
     </button>
+
+    <!-- Orga Dropdown Tab -->
+    <div class="tab-dropdown-container" bind:this={orgaDropdownRef}>
+      <button 
+        type="button" 
+        class="schedule-view-tab-btn orga-tab-btn" 
+        class:active={activeScheduleTab === 'occupancy' || activeScheduleTab === 'autoorga' || activeScheduleTab === 'ebikeorga'}
+        onclick={(e) => { e.stopPropagation(); isOrgaOpen = !isOrgaOpen; }}
+        aria-haspopup="true"
+        aria-expanded={isOrgaOpen}
+        title="Organisatorische Übersichten: Raumbelegung, Autoorga, E-Bike Orga"
+      >
+        <span class="tab-icon">📋</span>
+        <span class="tab-label">Orga</span>
+        {#if activeScheduleTab === 'occupancy'}
+          <span class="active-sub-indicator">Raum</span>
+        {:else if activeScheduleTab === 'autoorga'}
+          <span class="active-sub-indicator">Auto</span>
+        {:else if activeScheduleTab === 'ebikeorga'}
+          <span class="active-sub-indicator">E-Bike</span>
+        {/if}
+        <span class="tab-dropdown-chevron" class:open={isOrgaOpen}>▾</span>
+      </button>
+
+      {#if isOrgaOpen}
+        <div class="tab-dropdown-menu" role="menu">
+          <button 
+            type="button" 
+            role="menuitem"
+            class="tab-dropdown-item" 
+            class:item-active={activeScheduleTab === 'occupancy'}
+            onclick={() => { switchScheduleTab('occupancy'); isOrgaOpen = false; }}
+          >
+            <span class="dropdown-item-icon">🏛️</span>
+            <span class="dropdown-item-label">Raumbelegung</span>
+            {#if activeScheduleTab === 'occupancy'}
+              <span class="dropdown-item-check">✓</span>
+            {/if}
+          </button>
+
+          <button 
+            type="button" 
+            role="menuitem"
+            class="tab-dropdown-item" 
+            class:item-active={activeScheduleTab === 'autoorga'}
+            onclick={() => { switchScheduleTab('autoorga'); isOrgaOpen = false; }}
+            title="Ashram-Auto reservieren (Wochen-, Monats- und Jahresansicht)"
+          >
+            <span class="dropdown-item-icon">🚗</span>
+            <span class="dropdown-item-label">Autoorga</span>
+            {#if activeScheduleTab === 'autoorga'}
+              <span class="dropdown-item-check">✓</span>
+            {/if}
+          </button>
+
+          <button 
+            type="button" 
+            role="menuitem"
+            class="tab-dropdown-item" 
+            class:item-active={activeScheduleTab === 'ebikeorga'}
+            onclick={() => { switchScheduleTab('ebikeorga'); isOrgaOpen = false; }}
+            title="Ashram E-Bike reservieren (Wochen-, Monats- und Jahresansicht)"
+          >
+            <span class="dropdown-item-icon">🚲</span>
+            <span class="dropdown-item-label">E-Bike Orga</span>
+            {#if activeScheduleTab === 'ebikeorga'}
+              <span class="dropdown-item-check">✓</span>
+            {/if}
+          </button>
+        </div>
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -2033,14 +2469,96 @@
   </div>
 {/if}
 
-{#if activeScheduleTab === 'seminare'}
+{#if activeScheduleTab === 'calendar' && weekSeminarConflicts.length > 0}
+  {@const hasRoomSemConflicts = weekSeminarConflicts.some((item) => item.isRoomConflict)}
+  <div class="week-seminar-conflict-banner">
+    <div class="wsc-header">
+      <div class="wsc-title-group">
+        <span class="wsc-icon">🚨</span>
+        <strong>
+          {weekSeminarConflicts.length} {weekSeminarConflicts.length === 1 ? 'Seminar-Überschneidung' : 'Seminar-Überschneidungen'} in dieser Woche (Raum / Seminarleitung)
+        </strong>
+      </div>
+      {#if hasRoomSemConflicts}
+        <button
+          type="button"
+          class="wsc-auto-fix-btn"
+          onclick={autoResolveSeminarRoomConflicts}
+          title="Verlegt Kurse mit Seminar-Raumkonflikt automatisch auf freie Ausweichräume"
+        >
+          🔄 Räume automatisch an Seminare anpassen
+        </button>
+      {/if}
+    </div>
+    <ul class="wsc-list">
+      {#each weekSeminarConflicts.slice(0, 6) as item}
+        <li>
+          <button
+            type="button"
+            class="wsc-item-btn"
+            onclick={() => openEditModal(item.course, item.isEndFriday)}
+          >
+            <strong>{item.dayLabel} {item.course.startTime} {item.course.name}</strong>: {item.message}
+          </button>
+        </li>
+      {/each}
+      {#if weekSeminarConflicts.length > 6}
+        <li class="wsc-more">… und {weekSeminarConflicts.length - 6} weitere Überschneidungen (rot markierte Karten im Plan).</li>
+      {/if}
+    </ul>
+  </div>
+{/if}
+
+{#if activeScheduleTab === 'occupancy'}
+  <RoomOccupancyView
+    courses={occupancyCourses}
+    {rooms}
+    {teachers}
+    {currentPlan}
+    currentWeekCode={currentPlan?.targetWeekCode || getWeekCode(getMondayOfCurrentWeek())}
+    isAdmin={true}
+    initialRoomId={selectedOccupancyRoomId}
+    onNavigateWeek={navigateWeek}
+    onGoToCurrentWeek={goToCurrentWeek}
+    onEditCourse={(c) => openEditModal(c, !!c.isEndFriday || c.dayIndex === 7)}
+    onAddCourseInRoom={(rId, dayVal, startT, endT) => {
+      const dIndex = typeof dayVal === 'number' && dayVal >= 0 && dayVal <= 7
+        ? dayVal
+        : (typeof dayVal === 'number' ? (DAYS.findIndex(d => d.value === dayVal) !== -1 ? DAYS.findIndex(d => d.value === dayVal) : 0) : 0);
+      openAddModal({ dayIndex: dIndex });
+      formRoomId = rId;
+      formDayIndex = dIndex;
+      if (startT) formStartTime = startT;
+      if (endT) formEndTime = endT;
+    }}
+    onClose={() => switchScheduleTab('calendar')}
+  />
+{:else if activeScheduleTab === 'seminare'}
   <div style="padding: 0.5rem 0;">
     <SeminarScheduleView
+      bind:this={seminarScheduleViewRef}
       currentWeekCode={currentPlan?.targetWeekCode || '2026-W45'}
       onNavigateWeek={(delta) => navigateWeek(delta)}
       onGoToCurrentWeek={goToCurrentWeek}
+      onSwitchToOccupancy={(roomId) => switchScheduleTab('occupancy', roomId)}
       onClose={() => switchScheduleTab('calendar')}
       isAdmin={true}
+    />
+  </div>
+{:else if activeScheduleTab === 'autoorga'}
+  <div style="padding: 0.5rem 0;">
+    <AshramCarCalendarView
+      isAdmin={userRole === 'admin'}
+      {teachers}
+      onClose={() => switchScheduleTab('calendar')}
+    />
+  </div>
+{:else if activeScheduleTab === 'ebikeorga'}
+  <div style="padding: 0.5rem 0;">
+    <AshramEBikeCalendarView
+      isAdmin={userRole === 'admin'}
+      {teachers}
+      onClose={() => switchScheduleTab('calendar')}
     />
   </div>
 {:else}
@@ -2048,12 +2566,23 @@
 <div class="filters-bar glass-card">
   <div class="filter-group">
     <label class="form-label" for="filter-room">Raum filtern:</label>
-    <select id="filter-room" class="form-select filter-select" bind:value={selectedRoomFilter}>
-      <option value="all">Alle Räume</option>
-      {#each rooms as r}
-        <option value={r.id}>{r.name}</option>
-      {/each}
-    </select>
+    <div style="display: flex; gap: 0.4rem; align-items: center;">
+      <select id="filter-room" class="form-select filter-select" bind:value={selectedRoomFilter}>
+        <option value="all">Alle Räume</option>
+        {#each rooms as r}
+          <option value={r.id}>{r.name}</option>
+        {/each}
+      </select>
+      <button 
+        type="button" 
+        class="btn btn-secondary btn-small"
+        style="padding: 0.45rem 0.75rem; white-space: nowrap; font-size: 0.82rem; font-weight: 700; display: inline-flex; align-items: center; gap: 0.35rem;"
+        title="Detaillierte Raumbelegung und freie Zeiten für diesen Raum ansehen"
+        onclick={() => switchScheduleTab('occupancy', selectedRoomFilter !== 'all' ? selectedRoomFilter : 'room-2')}
+      >
+        <span>🏛️</span> Raumbelegung
+      </button>
+    </div>
   </div>
 
   <div class="filter-group">
@@ -2113,10 +2642,15 @@
   <!-- Rooms legend -->
   <div class="legend-container">
     {#each rooms as r}
-      <div class="legend-item">
+      <button 
+        type="button" 
+        class="legend-item legend-room-btn" 
+        title="Klicken, um Raumbelegung für {r.name} anzuzeigen"
+        onclick={() => switchScheduleTab('occupancy', r.id)}
+      >
         <span class="legend-color" style="background-color: {r.color}"></span>
         <span>{r.name}</span>
-      </div>
+      </button>
     {/each}
   </div>
 </div>
@@ -2162,9 +2696,19 @@
     {#if isFullscreen}
       <span class="fullscreen-title">🧘 Wochenplan (Vollbild)</span>
     {/if}
-    <button type="button" class="btn btn-secondary btn-small fullscreen-toggle-btn" onclick={toggleFullscreen}>
-      {isFullscreen ? '✕ Vollbild beenden' : '🖥️ Vollbild'}
-    </button>
+    <div class="action-buttons-group">
+      <button
+        type="button"
+        class="btn btn-secondary btn-small print-trigger-btn"
+        onclick={() => (isPrintModalOpen = true)}
+        title="Wochenplan oder persönlichen Plan für eine Person drucken"
+      >
+        🖨️ Drucken
+      </button>
+      <button type="button" class="btn btn-secondary btn-small fullscreen-toggle-btn" onclick={toggleFullscreen}>
+        {isFullscreen ? '✕ Vollbild beenden' : '🖥️ Vollbild'}
+      </button>
+    </div>
   </div>
   <div class="calendar-grid">
     <!-- Header row -->
@@ -2251,7 +2795,16 @@
         {@const dayDateStr = getLocalDateForDay(currentWeekCode, day.value, day.isEndFriday)}
         {@const isOpenDaySaturday = day.value === 6 && dayDateStr === '2026-10-24'}
         {@const coursesInSlot = getFilteredCoursesForDayAndHour(day, hour)}
-        <div class="grid-content-cell" class:tdot-column-cell={isOpenDaySaturday} class:end-friday-column-cell={day.isEndFriday}>
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="grid-content-cell admin-clickable-cell"
+          class:empty-clickable-cell={coursesInSlot.length === 0}
+          class:tdot-column-cell={isOpenDaySaturday}
+          class:end-friday-column-cell={day.isEndFriday}
+          onclick={() => openAddModal({ dayIndex: day.dayIndex, hour })}
+          title="Klicken, um für {day.label} ({getDayDateString(day.value, day.isEndFriday)}) um {hour.toString().padStart(2, '0')}:00 Uhr einen neuen Kurs hinzuzufügen"
+        >
           {#if isOpenDaySaturday}
             {@const primaryCourses = coursesInSlot.filter(c => {
               if ((c as any).isSeminarSlot === true) return true;
@@ -2285,7 +2838,7 @@
                 <div 
                   class="course-card-rapla"
                   style="background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); border: 1px solid #fdba74; border-left: 5px solid {sem.seminarColor || '#ea580c'}; box-shadow: 0 3px 8px rgba(234, 88, 12, 0.16);"
-                  onclick={() => switchScheduleTab('seminare')}
+                  onclick={(e) => { e.stopPropagation(); switchScheduleTab('seminare'); }}
                   title="{sem.seminarTitle} — {sem.slotTitle} (Klicken, um zum Seminarplan zu wechseln)"
                 >
                   <div class="card-top-line">
@@ -2327,7 +2880,7 @@
                   class:is-agreed-card={isAgreed}
                   class:unassigned-card={(!course.teacherId || course.teacherId === 'teacher-gen-yl') && !isSchulung && !isBuffet}
                   style="background-color: {cardColors.bg}; border: 1px solid {cardColors.border}; border-left: {hasHard ? '5px solid #dc2626' : (isAgreed ? '4px solid #e11d48' : (isSchulung ? '5px solid #4338ca' : '1px solid ' + cardColors.border))};"
-                  onclick={() => openEditModal(course as Course)}
+                  onclick={(e) => { e.stopPropagation(); openEditModal(course as Course); }}
                   title={isBuffet ? 'Vollwert-Buffet im Speisesaal (Keine Personen-Einteilung)' : (hasHard ? `⚠️ KONFLIKT: ${courseConflicts.find(c => c.type === 'hard')?.message}` : (isAgreed ? ((course as Course).agreementNotes ? `Fest vereinbarte Stunde:\n${(course as Course).agreementNotes}` : 'Fest vereinbarte Stunde (Klicken zum Bearbeiten)') : 'Klicken zum Einteilen / Bearbeiten'))}
                 >
                   <!-- Top line: Time and Room -->
@@ -2362,7 +2915,7 @@
                   class="tdot-mini-card"
                   class:tdot-unassigned={(!course.teacherId || course.teacherId === 'teacher-gen-yl') && !isBuffet}
                   style="background-color: {cardColors.bg}; border-left: 3.5px solid {cardColors.border};"
-                  onclick={() => openEditModal(course as Course)}
+                  onclick={(e) => { e.stopPropagation(); openEditModal(course as Course); }}
                   title="{course.startTime} - {course.endTime}: {course.name} — Klicken zum Bearbeiten / Einteilen"
                 >
                   <div class="tdot-mini-main">
@@ -2440,7 +2993,7 @@
               <div 
                 class="course-card-rapla"
                 style="background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); border: 1px solid #fdba74; border-left: 5px solid {sem.seminarColor || '#ea580c'}; box-shadow: 0 3px 8px rgba(234, 88, 12, 0.16);"
-                onclick={() => switchScheduleTab('seminare')}
+                onclick={(e) => { e.stopPropagation(); switchScheduleTab('seminare'); }}
                 title="{sem.seminarTitle} — {sem.slotTitle} (Klicken, um zum Seminarplan zu wechseln)"
               >
                 <div class="card-top-line">
@@ -2460,7 +3013,7 @@
             {:else if isSivanandaPujaSlot(course)}
               <div 
                 class="course-card-rapla sivananda-puja-card"
-                onclick={() => openEditModal(course as Course, day.isEndFriday)}
+                onclick={(e) => { e.stopPropagation(); openEditModal(course as Course, day.isEndFriday); }}
                 title="Swami Sivanandas Geburtstag Puja - Spezielles Festangebot (Klicken zum Bearbeiten)"
               >
                 <div class="puja-top-badge-row">
@@ -2470,12 +3023,12 @@
                 <div class="puja-card-body">
                   <div class="puja-img-wrapper">
                     <img 
-                      src={sivanandaImg || '/sivananda.png'} 
+                      src={sivanandaImg || appPath('/sivananda.png')} 
                       alt="Swami Sivananda" 
                       class="puja-sivananda-portrait" 
                       loading="eager"
                       decoding="async"
-                      onerror={(e) => { (e.currentTarget as HTMLImageElement).src = '/sivananda.png'; }}
+                      onerror={(e) => { (e.currentTarget as HTMLImageElement).src = appPath('/sivananda.png'); }}
                     />
                     <span class="puja-om-sparkle">🕉️</span>
                   </div>
@@ -2507,7 +3060,7 @@
                 class:is-agreed-card={isAgreed}
                 class:unassigned-card={(!course.teacherId || course.teacherId === 'teacher-gen-yl') && !isSchulung && !isBuffet}
                 style="background-color: {cardColors.bg}; border: 1px solid {cardColors.border}; border-left: {hasHard ? '5px solid #dc2626' : (isAgreed ? '4px solid #e11d48' : (isSchulung ? '5px solid #4338ca' : '1px solid ' + cardColors.border))};"
-                onclick={() => openEditModal(course as Course, day.isEndFriday)}
+                onclick={(e) => { e.stopPropagation(); openEditModal(course as Course, day.isEndFriday); }}
                 title={isBuffet ? 'Vollwert-Buffet im Speisesaal (Keine Personen-Einteilung)' : (hasHard ? `⚠️ KONFLIKT: ${courseConflicts.find(c => c.type === 'hard')?.message}` : (isAgreed ? ((course as Course).agreementNotes ? `Fest vereinbarte Stunde:\n${(course as Course).agreementNotes}` : 'Fest vereinbarte Stunde (Klicken zum Bearbeiten)') : 'Klicken zum Einteilen / Bearbeiten'))}
               >
                 <!-- Top line: Time and Room -->
@@ -2538,6 +3091,9 @@
             {/if}
           {/each}
           {/if}
+          <div class="cell-add-hint" aria-hidden="true">
+            <span>＋ Kurs</span>
+          </div>
         </div>
       {/each}
     {/each}
@@ -2734,8 +3290,123 @@
             </button>
           </div>
 
+          {#if rankedTeacherSuggestions.length > 0}
+            {@const isCurrentlyOpenSlot = !formTeacherId && !formCustomTeacherName.trim()}
+            <div class="suggestions-panel" class:is-open-slot={isCurrentlyOpenSlot}>
+              <div class="suggestions-header">
+                <div class="suggestions-title-group">
+                  <span class="suggestions-title">
+                    ✨ {isCurrentlyOpenSlot ? 'Direkt-Vorschläge für diese offene Stunde' : 'Passende Vorschläge (abgestuft nach Eignung)'}
+                  </span>
+                  <span class="suggestions-subtitle">
+                    Sortiert nach Verfügbarkeit, Seva-Frei, Tageszeit, Regeln &amp; Wochenauslastung
+                  </span>
+                </div>
+                <span class="suggestions-count-badge">
+                  {bestSuggestions.length} {bestSuggestions.length === 1 ? 'Treffer' : 'Treffer'}
+                </span>
+              </div>
+
+              {#if visiblePrimarySuggestions.length > 0}
+                <div class="suggestions-list">
+                  {#each visiblePrimarySuggestions as rec (rec.teacher.id)}
+                    {@const isSelected = formTeacherId === rec.teacher.id}
+                    <button
+                      type="button"
+                      class="suggestion-row tier-{rec.tier}"
+                      class:is-selected={isSelected}
+                      class:is-top-rank={rec.rank === 1 && (rec.tier === 'ideal' || rec.tier === 'good')}
+                      onclick={() => selectSuggestedTeacher(rec)}
+                    >
+                      <div class="suggestion-row-main">
+                        <span class="suggestion-rank" class:rank-first={rec.rank === 1 && (rec.tier === 'ideal' || rec.tier === 'good')}>
+                          {rec.rank === 1 && (rec.tier === 'ideal' || rec.tier === 'good') ? '★ 1' : `#${rec.rank}`}
+                        </span>
+                        <span class="suggestion-name">{rec.teacher.name}</span>
+                        <span class="suggestion-role-badge role-{rec.roleLabel === 'Sevaka' ? 'sevaka' : rec.roleLabel === 'Karma-Yogi' ? 'karma' : rec.roleLabel === 'Langzeit-Mithelfer' ? 'mithelfer' : 'guest'}">
+                          {rec.roleLabel}
+                        </span>
+                        <span class="suggestion-tier-pill tier-pill-{rec.tier}">
+                          {rec.tierLabel}
+                        </span>
+                        {#if isSelected}
+                          <span class="suggestion-selected-tag">✓ Gewählt</span>
+                        {/if}
+                      </div>
+
+                      <div class="suggestion-row-meta">
+                        {#if rec.reasons.length > 0}
+                          <span class="suggestion-reasons">{rec.reasons.join(' · ')}</span>
+                        {/if}
+                        {#if rec.warnings.length > 0}
+                          <span class="suggestion-warning">⚠️ {rec.warnings[0]}</span>
+                        {/if}
+                      </div>
+                    </button>
+                  {/each}
+                </div>
+
+                <div class="suggestions-footer-actions">
+                  {#if totalActionableSuggestionsCount > 5}
+                    <button
+                      type="button"
+                      class="suggestions-toggle-btn"
+                      onclick={() => showAllSuggestions = !showAllSuggestions}
+                    >
+                      {showAllSuggestions
+                        ? '▲ Weniger Vorschläge anzeigen'
+                        : `▼ Alle ${totalActionableSuggestionsCount} geeigneten Personen anzeigen`}
+                    </button>
+                  {/if}
+                  {#if unavailableSuggestions.length > 0}
+                    <button
+                      type="button"
+                      class="suggestions-toggle-btn muted"
+                      onclick={() => showUnavailableSuggestions = !showUnavailableSuggestions}
+                    >
+                      {showUnavailableSuggestions
+                        ? `▲ Nicht verfügbare ausblenden (${unavailableSuggestions.length})`
+                        : `ℹ️ Warum fehlen ${unavailableSuggestions.length} Personen?`}
+                    </button>
+                  {/if}
+                </div>
+              {:else}
+                <div class="suggestions-empty">
+                  Aktuell steht keine Person ohne harte Konflikte zur Verfügung.
+                  {#if unavailableSuggestions.length > 0}
+                    <button
+                      type="button"
+                      class="suggestions-toggle-btn muted"
+                      style="margin-left: 0.5rem;"
+                      onclick={() => showUnavailableSuggestions = !showUnavailableSuggestions}
+                    >
+                      {showUnavailableSuggestions ? 'Gründe ausblenden' : `Gründe anzeigen (${unavailableSuggestions.length})`}
+                    </button>
+                  {/if}
+                </div>
+              {/if}
+
+              {#if showUnavailableSuggestions && unavailableSuggestions.length > 0}
+                <div class="suggestions-unavailable-box">
+                  {#each unavailableSuggestions as rec (rec.teacher.id)}
+                    <button
+                      type="button"
+                      class="unavailable-chip"
+                      onclick={() => selectSuggestedTeacher(rec)}
+                      title="Trotz Konflikt manuell auswählen: {rec.blockers.join(' | ')}"
+                    >
+                      <strong>{rec.teacher.name}</strong>
+                      <span class="unavailable-role">({rec.roleLabel})</span>:
+                      <span>{rec.blockers[0] || 'Nicht verfügbar'}</span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
+
           <div class="form-group">
-            <label class="form-label" for="assign-teacher">Person aus Liste auswählen:</label>
+            <label class="form-label" for="assign-teacher">Person aus Liste auswählen (nach Eignung sortiert):</label>
             <select
               id="assign-teacher"
               class="form-select"
@@ -2746,34 +3417,47 @@
               }}
             >
               <option value={null}>-- Unbesetzt / Offen --</option>
-              <optgroup label="Sevakas (Kernteam)">
-                {#each teachers.filter(t => t.roleType === 'sevaka') as t}
-                  <option value={t.id}>🧘 {t.name}</option>
-                {/each}
-              </optgroup>
-              {#if getActiveKarmaInHouseForCourse().length > 0}
-                <optgroup label="✨ Karma-Yogis & externe Seminarleiter (Aktuell im Haus)">
-                  {#each getActiveKarmaInHouseForCourse() as t}
-                    <option value={t.id}>
-                      ✨ {t.name} ({t.roleType === 'guest_teacher' ? 'Gast-SL' : 'Karma-Yogi'} | {formatStayLabel(t)}{t.isYogaTeacher ? ' | Yoga ✓' : ''}{t.rules.canLeadMeditation ? ' | Medi ✓' : ''})
-                    </option>
+              {#if bestSuggestions.length > 0}
+                <optgroup label="⭐ Empfohlen — beste Passung zuerst">
+                  {#each bestSuggestions as rec (rec.teacher.id)}
+                    <option value={rec.teacher.id}>{formatRecommendationOptionLabel(rec)}</option>
                   {/each}
                 </optgroup>
               {/if}
-              {#if getOtherKarmaGuestsForCourse().length > 0}
-                <optgroup label="⏳ Weitere Karma-Yogis & externe Seminarleiter (Anderes Zeitfenster)">
-                  {#each getOtherKarmaGuestsForCourse() as t}
-                    <option value={t.id}>
-                      ⏳ {t.name} ({t.roleType === 'guest_teacher' ? 'Gast-SL' : 'Karma-Yogi'} | {formatStayLabel(t)})
-                    </option>
+              {#if conditionalSuggestions.length > 0}
+                <optgroup label="⚡ Ausweichoptionen / Bedingt geeignet">
+                  {#each conditionalSuggestions as rec (rec.teacher.id)}
+                    <option value={rec.teacher.id}>{formatRecommendationOptionLabel(rec)}</option>
                   {/each}
                 </optgroup>
               {/if}
-              <optgroup label="Externe Yogalehrer / Seminarleiter">
-                {#each teachers.filter(t => t.roleType !== 'sevaka' && t.roleType !== 'karma_yogi' && t.roleType !== 'guest_teacher' && !t.stayStartDate && !t.stayEndDate) as t}
-                  <option value={t.id}>👤 {t.name}</option>
-                {/each}
-              </optgroup>
+              {#if unavailableSuggestions.length > 0}
+                <optgroup label="🚫 Aktuell nicht verfügbar (Abwesend / Konflikt)">
+                  {#each unavailableSuggestions as rec (rec.teacher.id)}
+                    <option value={rec.teacher.id}>{formatRecommendationOptionLabel(rec)}</option>
+                  {/each}
+                </optgroup>
+              {/if}
+              {#if otherSelectableTeachers.length > 0}
+                {@const otherKarma = otherSelectableTeachers.filter(t => t.roleType === 'karma_yogi' || t.roleType === 'guest_teacher' || t.stayStartDate || t.stayEndDate)}
+                {@const otherExternal = otherSelectableTeachers.filter(t => t.roleType !== 'karma_yogi' && t.roleType !== 'guest_teacher' && !t.stayStartDate && !t.stayEndDate)}
+                {#if otherKarma.length > 0}
+                  <optgroup label="⏳ Weitere Karma-Yogis & Gäste (anderes Zeitfenster / ohne Berechtigung)">
+                    {#each otherKarma as t (t.id)}
+                      <option value={t.id}>
+                        ⏳ {t.name} ({t.roleType === 'guest_teacher' ? 'Gast-SL' : 'Karma-Yogi'}{t.isYogaTeacher === false ? ' · kein Yoga' : ''}{t.stayStartDate || t.stayEndDate ? ` | ${formatStayLabel(t)}` : ''})
+                      </option>
+                    {/each}
+                  </optgroup>
+                {/if}
+                {#if otherExternal.length > 0}
+                  <optgroup label="👤 Weitere Personen / Externe (ohne Berechtigung für diese Stundenart)">
+                    {#each otherExternal as t (t.id)}
+                      <option value={t.id}>👤 {t.name}{t.roleType === 'sevaka' ? ' (Sevaka)' : ''}</option>
+                    {/each}
+                  </optgroup>
+                {/if}
+              {/if}
             </select>
           </div>
 
@@ -2799,12 +3483,12 @@
           </div>
 
           <!-- Live Validation Alert Box -->
-          {#if formTeacherId}
+          {#if formTeacherId || formCustomTeacherName.trim() || activeConflicts.length > 0}
             <div class="live-validation-box">
-              <h4>Planungsprüfung für den Lehrer:</h4>
+              <h4>Planungsprüfung (Lehrer & Seminarraum):</h4>
               {#if activeConflicts.length === 0}
                 <div class="validation-status status-ok">
-                  <span>✓</span> Lehrer ist für diese Zuweisung voll qualifiziert und konfliktfrei verfügbar.
+                  <span>✓</span> Zuweisung ist konfliktfrei (keine Raum- oder Seminar-Überschneidungen).
                 </div>
               {:else}
                 <div class="validation-conflicts-list">
@@ -2939,7 +3623,7 @@
           <div class="form-group">
             <label class="form-label" for="quick-role">Status / Rolle</label>
             <select id="quick-role" class="form-select" bind:value={quickRole}>
-              <option value="karma_yogi">🧡 Karma-Yogi</option>
+              <option value="karma_yogi">🧡 Karma-Yogi / Langzeit-Mithelfer</option>
               <option value="guest_teacher">⛺ Externer Gast-Seminarleiter</option>
               <option value="external">👤 Externer Yogalehrer</option>
             </select>
@@ -3293,7 +3977,7 @@
       </div>
 
       <div class="modal-footer wa-modal-footer">
-        <a href="/settings" class="wa-settings-link" title="Optionales kostenloses Auto-Gateway (Green-API / Meta / Webhook) einrichten">
+        <a href={appPath('/settings')} class="wa-settings-link" title="Optionales kostenloses Auto-Gateway (Green-API / Meta / Webhook) einrichten">
           ⚙️ Gateway-Einstellungen
         </a>
         <div style="display: flex; gap: 0.6rem; margin-left: auto; flex-wrap: wrap;">
@@ -3321,6 +4005,28 @@
     </div>
   </div>
 {/if}
+
+<WochenplanPrintModal
+  open={isPrintModalOpen}
+  weekCode={activeWeekCodeForPrint}
+  weekNumber={activeWeekNumberForPrint}
+  dateRangeLabel={`${getDayDateString(5, false)} – ${getDayDateString(5, true)}`}
+  days={printDayColumns}
+  {courses}
+  {endFridayCourses}
+  teachers={allFilterableTeachers}
+  {rooms}
+  {registeredSeminars}
+  initialTeacherId={selectedTeacherFilter !== 'all' ? selectedTeacherFilter : ''}
+  initialRoomId={selectedRoomFilter}
+  isAdmin={true}
+  isWeekApproved={isPlanApproved(currentPlan)}
+  isNextWeekApproved={isPlanApproved(nextPlan)}
+  {getTeacherDisplayName}
+  {isTeacherVisibleForCourse}
+  {getCourseColor}
+  onClose={() => (isPrintModalOpen = false)}
+/>
 
 <style>
   .page-header {
@@ -3416,6 +4122,119 @@
     box-shadow: 0 4px 12px rgba(234, 88, 12, 0.25);
   }
 
+  .schedule-view-tab-btn.orga-tab-btn.active {
+    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    border-color: #0369a1;
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(2, 132, 199, 0.3);
+  }
+
+  .tab-dropdown-container {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .active-sub-indicator {
+    font-size: 0.72rem;
+    font-weight: 700;
+    opacity: 0.95;
+    background: rgba(255, 255, 255, 0.25);
+    color: #ffffff;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    margin-left: 0.2rem;
+  }
+
+  .schedule-view-tab-btn:not(.active) .active-sub-indicator {
+    background: #e2e8f0;
+    color: #475569;
+  }
+
+  .tab-dropdown-chevron {
+    font-size: 0.8rem;
+    margin-left: 0.15rem;
+    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    display: inline-block;
+  }
+
+  .tab-dropdown-chevron.open {
+    transform: rotate(180deg);
+  }
+
+  .tab-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 210px;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 14px;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+    padding: 0.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    z-index: 1000;
+    animation: fadeInMenu 0.15s ease-out;
+  }
+
+  @keyframes fadeInMenu {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .tab-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #334155;
+    font-size: 0.9rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+    box-sizing: border-box;
+    transition: all 0.15s ease;
+  }
+
+  .tab-dropdown-item:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+    transform: translateX(2px);
+  }
+
+  .tab-dropdown-item.item-active {
+    background: #e0f2fe;
+    color: #0369a1;
+    font-weight: 700;
+  }
+
+  .dropdown-item-icon {
+    font-size: 1.1rem;
+  }
+
+  .dropdown-item-label {
+    flex: 1;
+  }
+
+  .dropdown-item-check {
+    color: #0284c7;
+    font-weight: 800;
+    font-size: 0.9rem;
+    margin-left: 0.35rem;
+  }
+
   .legend-container {
     display: flex;
     gap: 1.25rem;
@@ -3431,10 +4250,301 @@
     color: var(--text-secondary);
   }
 
+  .legend-room-btn {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 0.25rem 0.55rem;
+    cursor: pointer;
+    font-weight: 600;
+    transition: all 0.15s ease;
+  }
+
+  .legend-room-btn:hover {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #0f172a;
+    transform: translateY(-1px);
+  }
+
   .legend-color {
     width: 12px;
     height: 12px;
     border-radius: 4px;
+  }
+
+  /* Ranked Teacher Suggestions Panel in Slot Modal */
+  .suggestions-panel {
+    background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 0.75rem 0.85rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .suggestions-panel.is-open-slot {
+    background: linear-gradient(180deg, #f0fdf4 0%, #ecfdf5 100%);
+    border: 1.5px solid #86efac;
+    box-shadow: 0 2px 10px rgba(16, 185, 129, 0.08);
+  }
+
+  .suggestions-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.6rem;
+  }
+
+  .suggestions-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+  }
+
+  .suggestions-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .suggestions-subtitle {
+    font-size: 0.72rem;
+    color: #475569;
+  }
+
+  .suggestions-count-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.18rem 0.5rem;
+    border-radius: 9999px;
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+    white-space: nowrap;
+  }
+
+  .suggestions-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-height: 265px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .suggestion-row {
+    width: 100%;
+    text-align: left;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.5rem 0.65rem;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+
+  .suggestion-row:hover {
+    border-color: #10b981;
+    background: #f0fdf4;
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgba(16, 185, 129, 0.12);
+  }
+
+  .suggestion-row.is-top-rank {
+    border-color: #34d399;
+    background: linear-gradient(90deg, #ecfdf5 0%, #ffffff 70%);
+  }
+
+  .suggestion-row.tier-conditional {
+    border-color: #fde68a;
+    background: #fffdf5;
+  }
+
+  .suggestion-row.tier-conditional:hover {
+    border-color: #f59e0b;
+    background: #fffbeb;
+  }
+
+  .suggestion-row.is-selected {
+    border: 2px solid #059669;
+    background: #ecfdf5;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.16);
+  }
+
+  .suggestion-row-main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .suggestion-rank {
+    font-size: 0.7rem;
+    font-weight: 800;
+    min-width: 1.7rem;
+    text-align: center;
+    padding: 0.1rem 0.35rem;
+    border-radius: 6px;
+    background: #f1f5f9;
+    color: #475569;
+  }
+
+  .suggestion-rank.rank-first {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #ffffff;
+  }
+
+  .suggestion-name {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .suggestion-role-badge {
+    font-size: 0.67rem;
+    font-weight: 700;
+    padding: 0.1rem 0.42rem;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+  }
+
+  .suggestion-role-badge.role-sevaka {
+    background: #eef2ff;
+    color: #3730a3;
+    border-color: #c7d2fe;
+  }
+
+  .suggestion-role-badge.role-karma {
+    background: #ffedd5;
+    color: #9a3412;
+    border-color: #fdba74;
+  }
+
+  .suggestion-role-badge.role-mithelfer {
+    background: #fef3c7;
+    color: #92400e;
+    border-color: #fcd34d;
+  }
+
+  .suggestion-role-badge.role-guest {
+    background: #f3e8ff;
+    color: #6b21a8;
+    border-color: #d8b4fe;
+  }
+
+  .suggestion-tier-pill {
+    margin-left: auto;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.12rem 0.48rem;
+    border-radius: 9999px;
+  }
+
+  .tier-pill-ideal {
+    background: #dcfce7;
+    color: #166534;
+  }
+
+  .tier-pill-good {
+    background: #e0f2fe;
+    color: #075985;
+  }
+
+  .tier-pill-conditional {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .suggestion-selected-tag {
+    font-size: 0.7rem;
+    font-weight: 800;
+    color: #047857;
+  }
+
+  .suggestion-row-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+    padding-left: 2.1rem;
+  }
+
+  .suggestion-reasons {
+    font-size: 0.74rem;
+    color: #475569;
+    line-height: 1.35;
+  }
+
+  .suggestion-warning {
+    font-size: 0.72rem;
+    color: #b45309;
+    line-height: 1.3;
+  }
+
+  .suggestions-footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+
+  .suggestions-toggle-btn {
+    background: none;
+    border: none;
+    padding: 0.15rem 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #047857;
+    cursor: pointer;
+  }
+
+  .suggestions-toggle-btn:hover {
+    text-decoration: underline;
+  }
+
+  .suggestions-toggle-btn.muted {
+    color: #64748b;
+  }
+
+  .suggestions-empty {
+    font-size: 0.8rem;
+    color: #64748b;
+    padding: 0.35rem 0;
+  }
+
+  .suggestions-unavailable-box {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px dashed #cbd5e1;
+  }
+
+  .unavailable-chip {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.72rem;
+    color: #64748b;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .unavailable-chip:hover {
+    border-color: #f87171;
+    background: #fef2f2;
+    color: #991b1b;
+  }
+
+  .unavailable-role {
+    color: #94a3b8;
   }
 
   /* Live Validation Alert Box in Modal */
@@ -3932,6 +5042,47 @@
     gap: 4px;
     min-height: 65px;
     box-sizing: border-box;
+    position: relative;
+    transition: background-color 0.15s ease;
+  }
+
+  .grid-content-cell.admin-clickable-cell {
+    cursor: pointer;
+  }
+
+  .grid-content-cell.admin-clickable-cell:hover {
+    background: #fff7ed;
+  }
+
+  .grid-content-cell.empty-clickable-cell:hover {
+    background: #fdf2f8;
+  }
+
+  .cell-add-hint {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px dashed rgba(150, 0, 64, 0.35);
+    color: #960040;
+    background: rgba(255, 255, 255, 0.85);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+  }
+
+  .grid-content-cell.empty-clickable-cell .cell-add-hint {
+    margin: auto;
+    padding: 4px 10px;
+  }
+
+  .grid-content-cell.admin-clickable-cell:hover .cell-add-hint {
+    opacity: 1;
   }
 
   /* Rapla Course Card Styling */
@@ -4413,6 +5564,27 @@
   .fullscreen-toggle-btn {
     font-weight: 600;
     cursor: pointer;
+  }
+
+  .action-buttons-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .print-trigger-btn {
+    font-weight: 700;
+    color: #960040;
+    border-color: #f3c6d3;
+    background: #fff5f8;
+    cursor: pointer;
+  }
+
+  .print-trigger-btn:hover {
+    background: #960040;
+    color: #ffffff;
+    border-color: #960040;
   }
 
   .calendar-grid-container.fullscreen-mode,
@@ -5503,7 +6675,8 @@
   }
 
   .u8-inline-edit-grid input,
-  .u8-inline-leader-field input {
+  .u8-inline-leader-field input,
+  .u8-inline-leader-field select {
     padding: 0.24rem 0.4rem;
     border: 1px solid #cbd5e1;
     border-radius: 5px;
@@ -5512,6 +6685,98 @@
     font-weight: 700;
     color: #0f172a;
     background: #ffffff;
+  }
+
+  .u8-room-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    width: fit-content;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  .week-seminar-conflict-banner {
+    margin-bottom: 1rem;
+    padding: 0.85rem 1.1rem;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #fef2f2 0%, #fff7ed 100%);
+    border: 1px solid #fca5a5;
+    border-left: 5px solid #dc2626;
+    color: #7f1d1d;
+    box-shadow: 0 2px 8px rgba(220, 38, 38, 0.08);
+  }
+
+  .wsc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .wsc-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.9rem;
+  }
+
+  .wsc-auto-fix-btn {
+    padding: 0.4rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid #dc2626;
+    background: #dc2626;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .wsc-auto-fix-btn:hover {
+    background: #b91c1c;
+    transform: translateY(-1px);
+  }
+
+  .wsc-list {
+    margin: 0;
+    padding-left: 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+  }
+
+  .wsc-item-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    text-align: left;
+    color: #991b1b;
+    font-family: inherit;
+    font-size: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted rgba(153, 27, 27, 0.45);
+  }
+
+  .wsc-item-btn:hover {
+    color: #7f1d1d;
+    text-decoration: underline;
+  }
+
+  .wsc-more {
+    color: #9a3412;
+    font-style: italic;
+    font-weight: 600;
   }
 
   .u8-inline-edit-actions {
@@ -5790,5 +7055,55 @@
     background: #960040;
     color: #ffffff;
     border-color: #960040;
+  }
+
+  @media print {
+    @page {
+      size: A4 landscape;
+      margin: 5mm;
+    }
+
+    .upcoming-eight-showcase,
+    .page-header,
+    .schedule-view-tabs-container,
+    .filters-bar,
+    .grid-controls-row,
+    .week-seminar-conflict-banner,
+    .sync-toast-alert,
+    .modal-overlay {
+      display: none !important;
+    }
+
+    .calendar-grid-container {
+      border: none !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      overflow: visible !important;
+      width: 100% !important;
+      max-width: none !important;
+    }
+
+    .calendar-grid {
+      display: grid !important;
+      grid-template-columns: 48px repeat(8, minmax(0, 1fr)) !important;
+      width: 100% !important;
+      min-width: 100% !important;
+      gap: 1px !important;
+      background: #cbd5e1 !important;
+    }
+
+    .grid-header-cell,
+    .grid-time-cell,
+    .grid-content-cell {
+      padding: 2px !important;
+      min-height: 28px !important;
+    }
+
+    .course-card-rapla {
+      padding: 2px 3px !important;
+      gap: 1px !important;
+      box-shadow: none !important;
+    }
   }
 </style>

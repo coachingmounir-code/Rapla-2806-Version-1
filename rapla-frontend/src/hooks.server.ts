@@ -11,7 +11,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// Never cache HTML document shells, API responses, or SvelteKit data endpoints in browsers, routers, or Wi-Fi proxies.
 	// Works for both root ('/') and subpath deployments ('/rapla/...').
-	if (
+	if (contentType.includes('text/event-stream')) {
+		response.headers.set('Cache-Control', 'private, no-cache, no-store, no-transform');
+		response.headers.set('X-Accel-Buffering', 'no');
+	} else if (
 		!pathname.includes('/_app/immutable/') &&
 		(contentType.includes('text/html') || pathname.endsWith('/__data.json') || pathname.includes('/api/'))
 	) {

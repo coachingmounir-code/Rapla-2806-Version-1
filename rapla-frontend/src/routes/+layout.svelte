@@ -30,6 +30,7 @@
 	// Simple client-side page tracking
 	import { page, updated } from '$app/state';
 	import { goto, beforeNavigate } from '$app/navigation';
+	import { appPath, routePath } from '$lib/paths';
 
 	// If a new Vercel deployment occurred while the tab/smartphone was open (e.g. across Wi-Fi switches),
 	// perform a clean full-page navigation instead of requesting deleted chunk hashes.
@@ -60,13 +61,16 @@
 	// automatically reload cleanly when a new deployment is detected so they never stay on stale code.
 	$effect(() => {
 		if (typeof window === 'undefined') return;
-		if (updated.current && page.url.pathname.startsWith('/wochenplan')) {
+		if (updated.current && routePath(page.url.pathname).startsWith('/wochenplan')) {
 			triggerSafeVersionReload();
 		}
 	});
 
 	let showTeachersDropdown = $state(false);
 	let showScheduleDropdown = $state(false);
+	let showTopOrgaDropdown = $state(false);
+	let topOrgaDropdownRef: HTMLDivElement | null = $state(null);
+	let showSidebarOrgaDropdown = $state(false);
 	let mobileMenuOpen = $state(false);
 	let shivaOpenCount = $state(0);
 
@@ -115,14 +119,15 @@
 			clearTimeout(redirectFallbackTimer);
 			redirectFallbackTimer = null;
 		}
-		const targetPath = targetUrl.split('?')[0];
+		const resolvedUrl = appPath(targetUrl);
+		const targetPath = resolvedUrl.split('?')[0];
 		redirectFallbackTimer = setTimeout(() => {
 			if (typeof window !== 'undefined' && !window.location.pathname.startsWith(targetPath)) {
-				window.location.replace(targetUrl);
+				window.location.replace(resolvedUrl);
 			}
 		}, 3500);
 
-		goto(targetUrl, { replaceState: true })
+		goto(resolvedUrl, { replaceState: true })
 			.then(() => {
 				if (redirectFallbackTimer) {
 					clearTimeout(redirectFallbackTimer);
@@ -134,16 +139,18 @@
 					clearTimeout(redirectFallbackTimer);
 					redirectFallbackTimer = null;
 				}
-				window.location.replace(targetUrl);
+				window.location.replace(resolvedUrl);
 			});
 	}
 
+	let currentRoute = $derived(routePath(page.url.pathname));
+
 	let canRenderCurrentRoute = $derived(
 		authChecked &&
-			(page.url.pathname === '/login' ||
+			(currentRoute === '/login' ||
 				userRole === 'admin' ||
 				userRole === 'viewer' ||
-				(userRole === 'team' && page.url.pathname.startsWith('/wochenplan')))
+				(userRole === 'team' && currentRoute.startsWith('/wochenplan')))
 	);
 
 	let hasTriggeredInitialRoleSync = false;
@@ -151,13 +158,16 @@
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 
-		const path = page.url.pathname;
+		const path = routePath(page.url.pathname);
 		mobileMenuOpen = false; // close mobile menu on page navigation
 		if (path.startsWith('/sevakas') || path.startsWith('/teachers') || path.startsWith('/karma-yogis')) {
 			showTeachersDropdown = true;
 		}
 		if (path.startsWith('/schedule') || path.startsWith('/ai-planning')) {
 			showScheduleDropdown = true;
+		}
+		if (path.startsWith('/raumbelegung') || page.url.searchParams.get('tab') === 'occupancy' || page.url.searchParams.get('tab') === 'raumbelegung' || page.url.searchParams.get('tab') === 'autoorga' || page.url.searchParams.get('tab') === 'auto' || page.url.searchParams.get('tab') === 'ebikeorga' || page.url.searchParams.get('tab') === 'ebike' || page.url.searchParams.get('tab') === 'ebike-orga' || page.url.searchParams.get('tab') === 'e-bike') {
+			showSidebarOrgaDropdown = true;
 		}
 
 		const storedRole = getStoredUserRole();
@@ -177,6 +187,12 @@
 			if (storedRole === 'team') {
 				if (path.startsWith('/seminare')) {
 					safeRedirect('/wochenplan?tab=seminare');
+				} else if (path.startsWith('/raumbelegung')) {
+					safeRedirect('/wochenplan?tab=raumbelegung');
+				} else if (path.startsWith('/autoorga')) {
+					safeRedirect('/wochenplan?tab=autoorga');
+				} else if (path.startsWith('/ebikeorga') || path.startsWith('/ebike')) {
+					safeRedirect('/wochenplan?tab=ebikeorga');
 				} else if (!path.startsWith('/wochenplan') && path !== '/login') {
 					safeRedirect('/wochenplan');
 				}
@@ -200,7 +216,7 @@
 		try {
 			if (force) {
 				const hasNewVersion = await updated.check().catch(() => false);
-				if (hasNewVersion && page.url.pathname.startsWith('/wochenplan')) {
+				if (hasNewVersion && routePath(page.url.pathname).startsWith('/wochenplan')) {
 					triggerSafeVersionReload();
 					return;
 				}
@@ -278,15 +294,28 @@
 	});
 </script>
 
+<svelte:window 
+	onclick={(e) => {
+		if (showTopOrgaDropdown && topOrgaDropdownRef && !topOrgaDropdownRef.contains(e.target as Node)) {
+			showTopOrgaDropdown = false;
+		}
+	}}
+	onkeydown={(e) => {
+		if (e.key === 'Escape' && showTopOrgaDropdown) {
+			showTopOrgaDropdown = false;
+		}
+	}}
+/>
+
 <svelte:head>
 	<link rel="icon" href="https://www.yoga-vidya.de/typo3conf/ext/of_customisation/Resources/Public/Icons/favicon_icon.ico" />
-	<link rel="shortcut icon" href="/favicon.ico" />
-	<link rel="apple-touch-icon" href="/sivananda.png" />
+	<link rel="shortcut icon" href={appPath('/favicon.ico')} />
+	<link rel="apple-touch-icon" href={appPath('/sivananda.png')} />
 	<title>Yoga Vidya Rapla 2.0</title>
 </svelte:head>
 
 {#if canRenderCurrentRoute}
-	{#if page.url.pathname.startsWith('/wochenplan') || page.url.pathname === '/login'}
+	{#if currentRoute.startsWith('/wochenplan') || currentRoute === '/login'}
 		{@render children()}
 	{:else}
 			<div class="layout-container">
@@ -307,13 +336,8 @@
 						</div>
 					</div>
 
-					<!-- Swami Teachings Quote -->
-					<div class="logo-teachings">
-						<p>"To serve, to love, to give, to purify, to meditate, to realize."</p>
-					</div>
-
 					<nav class="nav-menu">
-						<a href="/" class="nav-item" class:active={page.url.pathname === '/'}>
+						<a href={appPath('/')} class="nav-item" class:active={currentRoute === '/'}>
 							<span class="nav-icon">🏠</span>
 							<span class="nav-label">Kommende Seminare</span>
 						</a>
@@ -322,9 +346,9 @@
 						{#if userRole === 'admin'}
 							<div class="nav-dropdown-container">
 								<a 
-									href="/admin-todos#start" 
+									href={appPath('/admin-todos#start')} 
 									class="nav-item admin-nav-item" 
-									class:active={page.url.pathname.startsWith('/admin-todos')}
+									class:active={currentRoute.startsWith('/admin-todos')}
 								>
 									<span class="nav-icon">🕉️</span>
 									<span class="nav-label">Digital Shiva</span>
@@ -332,10 +356,10 @@
 										<span class="admin-todo-badge">{shivaOpenCount}</span>
 									{/if}
 								</a>
-								{#if page.url.pathname.startsWith('/admin-todos')}
+								{#if currentRoute.startsWith('/admin-todos')}
 									<div class="nav-dropdown-menu">
 										<a 
-											href="/admin-todos#tagesseva" 
+											href={appPath('/admin-todos#tagesseva')} 
 											class="nav-dropdown-item"
 											class:active={page.url.hash === '#tagesseva'}
 										>
@@ -343,7 +367,7 @@
 											<span class="nav-label">Tagesseva</span>
 										</a>
 										<a 
-											href="/admin-todos#ki-projekte" 
+											href={appPath('/admin-todos#ki-projekte')} 
 											class="nav-dropdown-item"
 											class:active={page.url.hash === '#ki-projekte'}
 										>
@@ -357,9 +381,9 @@
 
 						<!-- Wochenplan -->
 						<a 
-							href={userRole === 'team' ? '/wochenplan' : '/schedule'} 
+							href={appPath(userRole === 'team' ? '/wochenplan' : '/schedule')} 
 							class="nav-item" 
-							class:active={(page.url.pathname.startsWith('/schedule') || page.url.pathname.startsWith('/wochenplan')) && page.url.searchParams.get('tab') !== 'seminare'}
+							class:active={(currentRoute.startsWith('/schedule') || currentRoute.startsWith('/wochenplan')) && page.url.searchParams.get('tab') !== 'occupancy' && page.url.searchParams.get('tab') !== 'raumbelegung' && page.url.searchParams.get('tab') !== 'seminare' && page.url.searchParams.get('tab') !== 'autoorga' && page.url.searchParams.get('tab') !== 'auto' && page.url.searchParams.get('tab') !== 'ebikeorga' && page.url.searchParams.get('tab') !== 'ebike' && page.url.searchParams.get('tab') !== 'ebike-orga' && page.url.searchParams.get('tab') !== 'e-bike'}
 						>
 							<span class="nav-icon">📅</span>
 							<span class="nav-label">Wochenplan</span>
@@ -367,20 +391,71 @@
 
 						<!-- Seminare (Seminarplanung) -->
 						<a 
-							href={userRole === 'team' ? '/wochenplan?tab=seminare' : '/schedule?tab=seminare'} 
+							href={appPath(userRole === 'team' ? '/wochenplan?tab=seminare' : '/schedule?tab=seminare')} 
 							class="nav-item" 
-							class:active={page.url.pathname.startsWith('/seminare') || page.url.searchParams.get('tab') === 'seminare'}
+							class:active={currentRoute.startsWith('/seminare') || page.url.searchParams.get('tab') === 'seminare'}
 						>
 							<span class="nav-icon">🧘‍♀️</span>
 							<span class="nav-label">Seminare</span>
 							<span class="nav-badge-pill" style="margin-left: auto; font-size: 0.68rem; padding: 0.15rem 0.45rem; background: #ffedd5; color: #c2410c; border-radius: 9999px; font-weight: 700;">Neu</span>
 						</a>
 
+						<!-- Orga Dropdown in Sidebar -->
+						<div class="nav-dropdown-container">
+							<button 
+								type="button" 
+								class="nav-item nav-dropdown-trigger" 
+								class:active={currentRoute.startsWith('/raumbelegung') || page.url.searchParams.get('tab') === 'occupancy' || page.url.searchParams.get('tab') === 'raumbelegung' || page.url.searchParams.get('tab') === 'autoorga' || page.url.searchParams.get('tab') === 'auto' || page.url.searchParams.get('tab') === 'ebikeorga' || page.url.searchParams.get('tab') === 'ebike' || page.url.searchParams.get('tab') === 'ebike-orga' || page.url.searchParams.get('tab') === 'e-bike'}
+								onclick={() => showSidebarOrgaDropdown = !showSidebarOrgaDropdown}
+							>
+								<span class="nav-icon">📋</span>
+								<span class="nav-label">Orga</span>
+								<span class="dropdown-arrow">{showSidebarOrgaDropdown ? '▼' : '▶'}</span>
+							</button>
+							
+							{#if showSidebarOrgaDropdown}
+								<div class="nav-dropdown-menu">
+									<!-- Raumbelegung -->
+									<a 
+										href={appPath(userRole === 'team' ? '/wochenplan?tab=raumbelegung' : '/schedule?tab=occupancy')} 
+										class="nav-dropdown-item" 
+										class:active={currentRoute.startsWith('/raumbelegung') || page.url.searchParams.get('tab') === 'occupancy' || page.url.searchParams.get('tab') === 'raumbelegung'}
+									>
+										<span class="nav-icon">🏛️</span>
+										<span class="nav-label">Raumbelegung</span>
+										<span class="nav-badge-pill" style="margin-left: auto; font-size: 0.68rem; padding: 0.15rem 0.45rem; background: #e0f2fe; color: #0369a1; border-radius: 9999px; font-weight: 700;">8 Tage</span>
+									</a>
+
+									<!-- Autoorga (Ashram-Auto Reservierung) -->
+									<a 
+										href={appPath(userRole === 'team' ? '/wochenplan?tab=autoorga' : '/schedule?tab=autoorga')} 
+										class="nav-dropdown-item" 
+										class:active={page.url.searchParams.get('tab') === 'autoorga' || page.url.searchParams.get('tab') === 'auto'}
+									>
+										<span class="nav-icon">🚗</span>
+										<span class="nav-label">Autoorga</span>
+										<span class="nav-badge-pill" style="margin-left: auto; font-size: 0.68rem; padding: 0.15rem 0.45rem; background: #e0f2fe; color: #0369a1; border-radius: 9999px; font-weight: 700;">Auto</span>
+									</a>
+
+									<!-- E-Bike Orga (Ashram E-Bike Reservierung) -->
+									<a 
+										href={appPath(userRole === 'team' ? '/wochenplan?tab=ebikeorga' : '/schedule?tab=ebikeorga')} 
+										class="nav-dropdown-item" 
+										class:active={page.url.searchParams.get('tab') === 'ebikeorga' || page.url.searchParams.get('tab') === 'ebike' || page.url.searchParams.get('tab') === 'ebike-orga' || page.url.searchParams.get('tab') === 'e-bike'}
+									>
+										<span class="nav-icon">🚲</span>
+										<span class="nav-label">E-Bike Orga</span>
+										<span class="nav-badge-pill" style="margin-left: auto; font-size: 0.68rem; padding: 0.15rem 0.45rem; background: #dcfce7; color: #15803d; border-radius: 9999px; font-weight: 700;">E-Bike</span>
+									</a>
+								</div>
+							{/if}
+						</div>
+
 						<!-- 4-Wöchige Yogalehrer-Ausbildung (YLA) -->
 						<a 
-							href="/yla" 
+							href={appPath('/yla')} 
 							class="nav-item" 
-							class:active={page.url.pathname.startsWith('/yla')}
+							class:active={currentRoute.startsWith('/yla')}
 						>
 							<span class="nav-icon">🧘‍♂️</span>
 							<span class="nav-label">4-Wochen YLA</span>
@@ -388,9 +463,9 @@
 
 						<!-- Karma-Yogis & externe Seminarleiter als eigener Hauptreiter (1-Klick) -->
 						<a 
-							href="/karma-yogis" 
+							href={appPath('/karma-yogis')} 
 							class="nav-item" 
-							class:active={page.url.pathname.startsWith('/karma-yogis')}
+							class:active={currentRoute.startsWith('/karma-yogis')}
 						>
 							<span class="nav-icon">✨</span>
 							<span class="nav-label">Karma-Yogis & externe Seminarleiter</span>
@@ -398,9 +473,9 @@
 						
 						<!-- Sevafrei Kalender als eigener Hauptreiter -->
 						<a 
-							href="/sevafrei" 
+							href={appPath('/sevafrei')} 
 							class="nav-item" 
-							class:active={page.url.pathname.startsWith('/sevafrei')}
+							class:active={currentRoute.startsWith('/sevafrei')}
 						>
 							<span class="nav-icon">🏖️</span>
 							<span class="nav-label">Sevafrei Kalender</span>
@@ -411,7 +486,7 @@
 							<button 
 								type="button" 
 								class="nav-item nav-dropdown-trigger" 
-								class:active={page.url.pathname.startsWith('/sevakas') || page.url.pathname.startsWith('/teachers')}
+								class:active={currentRoute.startsWith('/sevakas') || currentRoute.startsWith('/teachers')}
 								onclick={() => showTeachersDropdown = !showTeachersDropdown}
 							>
 								<span class="nav-icon">🧘</span>
@@ -422,17 +497,17 @@
 							{#if showTeachersDropdown}
 								<div class="nav-dropdown-menu">
 									<a 
-										href="/sevakas" 
+										href={appPath('/sevakas')} 
 										class="nav-dropdown-item" 
-										class:active={page.url.pathname.startsWith('/sevakas')}
+										class:active={currentRoute.startsWith('/sevakas')}
 									>
 										<span class="nav-icon">👥</span>
 										<span class="nav-label">Sevakas</span>
 									</a>
 									<a 
-										href="/teachers" 
+										href={appPath('/teachers')} 
 										class="nav-dropdown-item" 
-										class:active={page.url.pathname.startsWith('/teachers')}
+										class:active={currentRoute.startsWith('/teachers')}
 									>
 										<span class="nav-icon">👤</span>
 										<span class="nav-label">Externe Seminarleiter</span>
@@ -442,9 +517,9 @@
 						</div>
 
 						<a 
-							href="/settings" 
+							href={appPath('/settings')} 
 							class="nav-item" 
-							class:active={page.url.pathname === '/settings'}
+							class:active={currentRoute === '/settings'}
 						>
 							<span class="nav-icon">⚙️</span>
 							<span class="nav-label">Einstellungen</span>
@@ -467,34 +542,18 @@
 						</button>
 					</nav>
 
-					<!-- Bottom Greeting Card & Brand Slogan -->
+					<!-- Bottom Logout Button -->
 					<div class="sidebar-footer">
 						<button 
 							type="button" 
 							class="logout-sidebar-btn" 
 							onclick={() => {
 								clearStoredUserRole();
-								goto('/login');
+								goto(appPath('/login'));
 							}}
 						>
 							🚪 Abmelden
 						</button>
-						<div class="namaste-card" style="margin-top: 0.75rem;">
-							<!-- Simple meditating outline or icon -->
-							<svg class="meditation-icon-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-								<circle cx="50" cy="30" r="8" fill="none" stroke="var(--text-secondary)" stroke-width="2" />
-								<path d="M50 38 L50 60 L38 52 M50 60 L62 52" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" fill="none" />
-								<path d="M30 75 C30 65 40 60 50 60 C60 60 70 65 70 75" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" fill="none" />
-								<path d="M25 80 C35 78 65 78 75 80" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" fill="none" />
-							</svg>
-							<div class="namaste-text">
-								<p class="teach-item">Be good</p>
-								<p class="teach-item">Do good</p>
-								<p class="teach-item">Be kind</p>
-								<p class="teach-item">Be pure</p>
-								<p class="teach-item">Be truthful</p>
-							</div>
-						</div>
 					</div>
 				</aside>
 
@@ -513,30 +572,72 @@
 							</button>
 							<div class="studio-selector">
 								<strong>Yoga Vidya Rapla 2.0</strong>
-								<span class="selector-arrow">˅</span>
 							</div>
 						</div>
 
 						<!-- Quick Navigation Header Pills (Desktop & Tablet) -->
 						<div class="top-nav-pills">
 							<a 
-								href="/schedule" 
+								href={appPath(userRole === 'team' ? '/wochenplan' : '/schedule')} 
 								class="top-pill-btn"
-								class:active={page.url.pathname.startsWith('/schedule') && page.url.searchParams.get('tab') !== 'seminare'}
+								class:active={(currentRoute.startsWith('/schedule') || currentRoute.startsWith('/wochenplan')) && page.url.searchParams.get('tab') !== 'occupancy' && page.url.searchParams.get('tab') !== 'raumbelegung' && page.url.searchParams.get('tab') !== 'seminare' && page.url.searchParams.get('tab') !== 'autoorga' && page.url.searchParams.get('tab') !== 'auto' && page.url.searchParams.get('tab') !== 'ebikeorga' && page.url.searchParams.get('tab') !== 'ebike' && page.url.searchParams.get('tab') !== 'ebike-orga' && page.url.searchParams.get('tab') !== 'e-bike'}
 							>
 								<span>📅</span> Wochenplan
 							</a>
 							<a 
-								href="/schedule?tab=seminare" 
+								href={appPath(userRole === 'team' ? '/wochenplan?tab=seminare' : '/schedule?tab=seminare')} 
 								class="top-pill-btn pill-seminar"
-								class:active={page.url.pathname.startsWith('/seminare') || page.url.searchParams.get('tab') === 'seminare'}
+								class:active={currentRoute.startsWith('/seminare') || page.url.searchParams.get('tab') === 'seminare'}
 							>
 								<span>🧘‍♀️</span> Seminare
 							</a>
+
+							<!-- Orga Dropdown Pill -->
+							<div class="top-pill-dropdown-container" bind:this={topOrgaDropdownRef}>
+								<button 
+									type="button" 
+									class="top-pill-btn pill-orga"
+									class:active={currentRoute.startsWith('/raumbelegung') || page.url.searchParams.get('tab') === 'occupancy' || page.url.searchParams.get('tab') === 'raumbelegung' || page.url.searchParams.get('tab') === 'autoorga' || page.url.searchParams.get('tab') === 'auto' || page.url.searchParams.get('tab') === 'ebikeorga' || page.url.searchParams.get('tab') === 'ebike' || page.url.searchParams.get('tab') === 'ebike-orga' || page.url.searchParams.get('tab') === 'e-bike'}
+									onclick={(e) => { e.stopPropagation(); showTopOrgaDropdown = !showTopOrgaDropdown; }}
+									aria-haspopup="true"
+									aria-expanded={showTopOrgaDropdown}
+								>
+									<span>📋</span> Orga <span class="pill-chevron" class:open={showTopOrgaDropdown}>▾</span>
+								</button>
+
+								{#if showTopOrgaDropdown}
+									<div class="top-pill-dropdown-menu" role="menu">
+										<a 
+											href={appPath(userRole === 'team' ? '/wochenplan?tab=raumbelegung' : '/schedule?tab=occupancy')} 
+											class="top-pill-dropdown-item"
+											class:active={currentRoute.startsWith('/raumbelegung') || page.url.searchParams.get('tab') === 'occupancy' || page.url.searchParams.get('tab') === 'raumbelegung'}
+											onclick={() => showTopOrgaDropdown = false}
+										>
+											<span>🏛️</span> Raumbelegung
+										</a>
+										<a 
+											href={appPath(userRole === 'team' ? '/wochenplan?tab=autoorga' : '/schedule?tab=autoorga')} 
+											class="top-pill-dropdown-item"
+											class:active={page.url.searchParams.get('tab') === 'autoorga' || page.url.searchParams.get('tab') === 'auto'}
+											onclick={() => showTopOrgaDropdown = false}
+										>
+											<span>🚗</span> Autoorga
+										</a>
+										<a 
+											href={appPath(userRole === 'team' ? '/wochenplan?tab=ebikeorga' : '/schedule?tab=ebikeorga')} 
+											class="top-pill-dropdown-item"
+											class:active={page.url.searchParams.get('tab') === 'ebikeorga' || page.url.searchParams.get('tab') === 'ebike' || page.url.searchParams.get('tab') === 'ebike-orga' || page.url.searchParams.get('tab') === 'e-bike'}
+											onclick={() => showTopOrgaDropdown = false}
+										>
+											<span>🚲</span> E-Bike Orga
+										</a>
+									</div>
+								{/if}
+							</div>
 						</div>
 					</header>
 
-					<div class="content-wrapper" class:shiva-full-bleed={page.url.pathname.startsWith('/admin-todos')}>
+					<div class="content-wrapper" class:shiva-full-bleed={currentRoute.startsWith('/admin-todos')}>
 						{@render children()}
 					</div>
 				</main>
@@ -618,8 +719,9 @@
 		align-items: center;
 		text-align: center;
 		gap: 0.75rem;
-		padding-bottom: 0.75rem;
-		margin-bottom: 0.5rem;
+		padding-bottom: 1rem;
+		margin-bottom: 1rem;
+		border-bottom: 1px solid rgba(234, 217, 201, 0.6);
 	}
 
 	.logo-img-wrapper {
@@ -670,18 +772,6 @@
 		font-weight: 700;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
-	}
-
-	.logo-teachings {
-		font-size: 0.75rem;
-		font-style: italic;
-		color: var(--text-secondary);
-		line-height: 1.4;
-		text-align: center;
-		margin-bottom: 1.5rem;
-		padding: 0 0.5rem;
-		border-bottom: 1px solid rgba(234, 217, 201, 0.6);
-		padding-bottom: 0.75rem;
 	}
 
 	.nav-menu {
@@ -751,35 +841,6 @@
 		border-top: 1px solid rgba(234, 217, 201, 0.6);
 	}
 
-	.namaste-card {
-		display: flex;
-		align-items: center;
-		gap: 0.85rem;
-		background: rgba(255, 255, 255, 0.45);
-		border: 1px solid rgba(234, 217, 201, 0.8);
-		border-radius: 12px;
-		padding: 0.75rem 1rem;
-	}
-
-	.meditation-icon-svg {
-		width: 32px;
-		height: 32px;
-		color: var(--text-secondary);
-	}
-
-	.namaste-text {
-		display: flex;
-		flex-direction: column;
-		gap: 0.1rem;
-	}
-
-	.teach-item {
-		font-size: 0.72rem;
-		font-weight: 600;
-		color: var(--text-secondary);
-		line-height: 1.2;
-	}
-
 	.main-content {
 		margin-left: 250px;
 		flex-grow: 1;
@@ -842,6 +903,86 @@
 		box-shadow: 0 2px 6px rgba(217, 119, 6, 0.25);
 	}
 
+	.top-pill-btn.pill-orga {
+		cursor: pointer;
+		font-family: inherit;
+	}
+
+	.top-pill-btn.pill-orga.active {
+		background: #0284c7;
+		border-color: #0284c7;
+		color: #ffffff;
+		box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25);
+	}
+
+	.top-pill-dropdown-container {
+		position: relative;
+		display: inline-flex;
+	}
+
+	.pill-chevron {
+		font-size: 0.75rem;
+		margin-left: 0.15rem;
+		transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+		display: inline-block;
+	}
+
+	.pill-chevron.open {
+		transform: rotate(180deg);
+	}
+
+	.top-pill-dropdown-menu {
+		position: absolute;
+		top: calc(100% + 8px);
+		right: 0;
+		min-width: 190px;
+		background: #ffffff;
+		border: 1px solid #e2e8f0;
+		border-radius: 12px;
+		box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+		padding: 0.35rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+		z-index: 1000;
+		animation: fadeInMenu 0.15s ease-out;
+	}
+
+	@keyframes fadeInMenu {
+		from {
+			opacity: 0;
+			transform: translateY(-4px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	.top-pill-dropdown-item {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		padding: 0.55rem 0.8rem;
+		border-radius: 8px;
+		color: #475569;
+		text-decoration: none;
+		font-size: 0.85rem;
+		font-weight: 600;
+		transition: all 0.15s ease;
+	}
+
+	.top-pill-dropdown-item:hover {
+		background: #f1f5f9;
+		color: #0f172a;
+	}
+
+	.top-pill-dropdown-item.active {
+		background: #e0f2fe;
+		color: #0369a1;
+		font-weight: 700;
+	}
+
 	@media (max-width: 768px) {
 		.top-nav-pills {
 			display: none;
@@ -855,11 +996,6 @@
 		font-size: 0.95rem;
 		font-weight: 700;
 		color: var(--text-primary);
-	}
-
-	.selector-arrow {
-		font-size: 0.7rem;
-		color: var(--text-secondary);
 	}
 
 
@@ -1230,5 +1366,32 @@
 	@keyframes scaleUp {
 		from { transform: scale(0.95); opacity: 0; }
 		to { transform: scale(1); opacity: 1; }
+	}
+
+	@media print {
+		.sidebar,
+		.sidebar-backdrop,
+		.top-header,
+		.reminder-modal-backdrop {
+			display: none !important;
+		}
+
+		.layout-container {
+			display: block !important;
+			min-height: auto !important;
+		}
+
+		.main-content {
+			margin-left: 0 !important;
+			width: 100% !important;
+			max-width: none !important;
+			padding: 0 !important;
+		}
+
+		.page-container {
+			padding: 0 !important;
+			margin: 0 !important;
+			max-width: none !important;
+		}
 	}
 </style>

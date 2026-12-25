@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import nataraja from '$lib/assets/nataraja.jpg';
   import { getStoredUserRole, setStoredUserRole } from '$lib/authRole';
+  import { appPath } from '$lib/paths';
 
   let password = $state('');
   let error = $state('');
@@ -13,9 +14,11 @@
     // If already logged in, redirect away from login
     const storedRole = getStoredUserRole();
     if (storedRole === 'admin' || storedRole === 'viewer') {
-      goto('/', { replaceState: true }).catch(() => window.location.replace('/'));
+      const home = appPath('/');
+      goto(home, { replaceState: true }).catch(() => window.location.replace(home));
     } else if (storedRole === 'team') {
-      goto('/wochenplan', { replaceState: true }).catch(() => window.location.replace('/wochenplan'));
+      const plan = appPath('/wochenplan');
+      goto(plan, { replaceState: true }).catch(() => window.location.replace(plan));
     }
   });
 
@@ -24,7 +27,7 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
       try {
-        return await fetch('/api/auth', {
+        return await fetch(appPath('/api/auth'), {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
@@ -69,7 +72,7 @@
       if (response.ok && data.success) {
         setStoredUserRole(data.role);
 
-        const targetPath = data.role === 'admin' || data.role === 'viewer' ? '/' : '/wochenplan';
+        const targetPath = appPath(data.role === 'admin' || data.role === 'viewer' ? '/' : '/wochenplan');
         try {
           await goto(targetPath, { replaceState: true });
         } catch {
