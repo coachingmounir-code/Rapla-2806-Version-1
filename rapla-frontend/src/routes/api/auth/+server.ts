@@ -4,9 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import { env } from '$env/dynamic/private';
 
+const dataDir = (env.RAPLA_DATA_DIR || process.env.RAPLA_DATA_DIR || '').trim();
 const path1 = path.resolve('src/lib/data/auth_config.json');
 const path2 = path.resolve('rapla-frontend/src/lib/data/auth_config.json');
-const CONFIG_PATH = fs.existsSync(path2) ? path2 : path1;
+const BUNDLED_CONFIG_PATH = fs.existsSync(path2) ? path2 : path1;
+const CONFIG_PATH = dataDir ? path.join(dataDir, 'auth_config.json') : BUNDLED_CONFIG_PATH;
 
 function getPasswords() {
   const defaults = {
@@ -15,8 +17,9 @@ function getPasswords() {
     viewPassword: env.RAPLA_VIEW_PASSWORD || 'ansicht'
   };
   try {
-    if (fs.existsSync(CONFIG_PATH)) {
-      const data = fs.readFileSync(CONFIG_PATH, 'utf-8');
+    const readPath = fs.existsSync(CONFIG_PATH) ? CONFIG_PATH : BUNDLED_CONFIG_PATH;
+    if (fs.existsSync(readPath)) {
+      const data = fs.readFileSync(readPath, 'utf-8');
       const parsed = JSON.parse(data);
       return {
         adminPassword: env.RAPLA_ADMIN_PASSWORD || parsed.adminPassword || defaults.adminPassword,

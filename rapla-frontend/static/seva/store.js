@@ -141,7 +141,8 @@
     async login(email) {
       if (!this.client) throw Error('Verbindung noch nicht verfügbar. Bitte erneut öffnen.');
       if (this.teamId) this.store.storage.setItem(PREFIX + 'pending-team', this.teamId);
-      const redirectPath = location.pathname.startsWith('/admin-todos') || location.pathname.startsWith('/digital-shiva') ? location.pathname : '/seva/';
+      const baseDir = new URL('./', location.href).pathname;
+      const redirectPath = location.pathname.includes('/admin-todos') || location.pathname.includes('/digital-shiva') ? location.pathname : baseDir;
       const { error } = await this.client.auth.signInWithOtp({ email, options: { emailRedirectTo: new URL(redirectPath, location.origin).href } });
       if (error && this.teamId) this.store.storage.removeItem(PREFIX + 'pending-team');
       if (error) throw error;
@@ -316,7 +317,7 @@
         if (this.again) { this.again = false; setTimeout(() => this.sync(), 1000); }
       }
     }
-    teamLink() { return new URL('/seva/?team=' + this.user.id, location.origin).href; }
+    teamLink() { return new URL('./?team=' + this.user.id, location.href).href; }
     async invite(email) {
       if (!this.authorized || this.workspaceId !== this.user?.id) throw Error('Nur die Listeninhaberin oder der Listeninhaber kann Teamzugänge vergeben.');
       const normalized = email.trim().toLowerCase();

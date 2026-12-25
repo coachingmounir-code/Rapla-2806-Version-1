@@ -6,6 +6,7 @@
 	"scripts": {
 		"dev": "vite dev --host 0.0.0.0",
 		"build": "vite build",
+		"build:mittwald": "RAPLA_TARGET=mittwald RAPLA_BASE_PATH=/rapla VITE_DISABLE_DIRECT_SUPABASE=1 vite build",
 		"preview": "vite preview --host 0.0.0.0",
 		"tunnel": "npx --yes untun@0.2.2 tunnel http://localhost:5173",
 		"prepare": "svelte-kit sync || echo ''",
@@ -14,6 +15,7 @@
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-auto": "^7.0.1",
+		"@sveltejs/adapter-node": "^5.5.8",
 		"@sveltejs/kit": "^2.63.0",
 		"@sveltejs/vite-plugin-svelte": "^7.1.2",
 		"@types/node": "^26.1.2",

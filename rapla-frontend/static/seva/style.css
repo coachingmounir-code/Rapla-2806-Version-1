@@ -13,8 +13,8 @@
 /* Warm ornamentation inspired by the supplied textile. Reading surfaces stay solid. */
 :root{color:#3b2d27;background:#f2eadc;--muted:#6b5c51;--border:#dfd2bf;--accent:#773d2c;--soft:#f5ead8}
 body{padding:25px 20px;background:radial-gradient(circle at 10% 10%,#f9f0dd 0,transparent 40%),#eee4d4}
-.shell{position:relative;max-width:1120px;margin:auto;padding:0 42px 32px;background:#fffaf1 url('/seva/assets/ornament-ambient.svg') no-repeat center 150px;background-size:100% auto;border:1px solid #decbb2;border-radius:22px;box-shadow:0 15px 48px #50301c22;overflow:hidden}
-.shell::before{content:"";display:block;height:112px;margin:0 -42px 27px;background:#fff4e1 url('/seva/assets/ornament-band.svg') center center/cover no-repeat;border-bottom:1px solid #ceb28b;pointer-events:none}
+.shell{position:relative;max-width:1120px;margin:auto;padding:0 42px 32px;background:#fffaf1 url('./assets/ornament-ambient.svg') no-repeat center 150px;background-size:100% auto;border:1px solid #decbb2;border-radius:22px;box-shadow:0 15px 48px #50301c22;overflow:hidden}
+.shell::before{content:"";display:block;height:112px;margin:0 -42px 27px;background:#fff4e1 url('./assets/ornament-band.svg') center center/cover no-repeat;border-bottom:1px solid #ceb28b;pointer-events:none}
 h1,h2,.task-title,.empty h3{color:#603a2d}.eyebrow{color:#79553e}.dot{color:#aa742b}.intro{color:var(--muted)}
 button,.file-button{background:#fffdf8;color:#623c2d;border-color:#cbb6a0}button:hover,.file-button:hover{background:#f8eedf}
 input,select,textarea{color:#352923;background:#fff;border-color:#ac9a86}input::placeholder,textarea::placeholder{color:#74665a;opacity:1}

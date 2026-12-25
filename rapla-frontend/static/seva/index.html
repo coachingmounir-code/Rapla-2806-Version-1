@@ -5,18 +5,18 @@
   <meta name="theme-color" content="#773d2c"><meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="SEVA-K">
   <title>Digital Shiva · ZeitFlow</title>
-  <link rel="manifest" href="/seva/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="/seva/style.css">
-  <link rel="stylesheet" href="/seva/shiva-landing-v2.css">
-  <link rel="stylesheet" href="/seva/workspace.css">
-  <link rel="stylesheet" href="/seva/seminars.css">
-  <link rel="stylesheet" href="/seva/ideas.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./shiva-landing-v2.css">
+  <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./seminars.css">
+  <link rel="stylesheet" href="./ideas.css">
 </head>
 <body class="landing-active">
   <section id="shiva-landing" aria-labelledby="shiva-title">
     <a class="shiva-brand" href="#start">ZeitFlow<span aria-hidden="true">〜</span></a>
     <div class="shiva-title"><h1 id="shiva-title">Digital Shiva</h1><p>Für ein transformatives, sattviges Leben.</p></div>
-    <img class="shiva-art" src="/seva/assets/shiva-landing.jpg" alt="Shiva meditiert vor einer Berglandschaft, umgeben von warmem Gold und Türkis." fetchpriority="high">
+    <img class="shiva-art" src="./assets/shiva-landing.jpg" alt="Shiva meditiert vor einer Berglandschaft, umgeben von warmem Gold und Türkis." fetchpriority="high">
     <svg class="shiva-orbit" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true"><g transform="matrix(1 -.25 0 1 0 125)"><ellipse cx="500" cy="420" rx="300" ry="125"/><ellipse class="orbit-light" cx="500" cy="420" rx="300" ry="125"/></g></svg>
     <nav class="shiva-links" aria-label="Bereich wählen">
       <a class="orbit-button" data-orbit="0" href="#ki-projekte"><span class="orbit-icon" aria-hidden="true">▦</span><span>KI-Projekte</span><span aria-hidden="true">→</span></a>
@@ -41,7 +41,7 @@
     <div class="sidebar-tools"><h2>Geräte &amp; Sicherung</h2><button type="button" data-proxy="open-login">♙ <span>Anmelden</span></button><button type="button" data-proxy="export">↓ <span>Sicherung herunterladen</span></button><button type="button" data-proxy="import">↑ <span>Sicherung einlesen</span></button></div>
   </details>
   <main class="shell">
-    <section class="workspace-hero">    <header class="heading"><div><p class="eyebrow">YOGA VIDYA NORDSEE · SEMINARPLANUNG</p><h1 id="workspace-title">Tagesseva</h1></div><button id="close" class="icon" hidden aria-label="Aufgabenliste schließen">✕</button></header>    <div id="progress-summary" class="progress-summary"><div class="progress-labels"><strong id="progress-count">0 von 0 Aufgaben erledigt</strong><span id="progress-percent">0 %</span></div><div id="progress-track" class="progress-track" role="progressbar" aria-label="Aufgabenfortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0 von 0 Aufgaben erledigt"><div id="progress-fill" class="progress-fill"></div></div></div>    <div class="overview"><div><span id="open-count" class="number">0</span><span>offene Aufgaben</span></div><div><span id="waiting-count" class="number">0</span><span>warten auf Rückmeldung</span></div><div><span id="done-count" class="number">0</span><span>erledigt</span></div></div><p class="project-intro">Raum für Ideen. Klarheit für den nächsten Schritt.</p><img src="/seva/assets/shiva-landing.jpg" alt="" class="workspace-art"></section>
+    <section class="workspace-hero">    <header class="heading"><div><p class="eyebrow">YOGA VIDYA NORDSEE · SEMINARPLANUNG</p><h1 id="workspace-title">Tagesseva</h1></div><button id="close" class="icon" hidden aria-label="Aufgabenliste schließen">✕</button></header>    <div id="progress-summary" class="progress-summary"><div class="progress-labels"><strong id="progress-count">0 von 0 Aufgaben erledigt</strong><span id="progress-percent">0 %</span></div><div id="progress-track" class="progress-track" role="progressbar" aria-label="Aufgabenfortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0 von 0 Aufgaben erledigt"><div id="progress-fill" class="progress-fill"></div></div></div>    <div class="overview"><div><span id="open-count" class="number">0</span><span>offene Aufgaben</span></div><div><span id="waiting-count" class="number">0</span><span>warten auf Rückmeldung</span></div><div><span id="done-count" class="number">0</span><span>erledigt</span></div></div><p class="project-intro">Raum für Ideen. Klarheit für den nächsten Schritt.</p><img src="./assets/shiva-landing.jpg" alt="" class="workspace-art"></section>
     <section id="settings" class="panel" hidden aria-label="Geräte und Sicherung">
       <h2>Auf iPhone und Computer</h2><p>Melde dich auf beiden Geräten mit derselben E-Mail-Adresse an. Die SEVA-K Liste bleibt getrennt von deinen anderen Planer-Daten.</p>
       <form id="login-form" class="row"><label>E-Mail-Adresse<input id="email" type="email" autocomplete="email" required placeholder="Deine E-Mail-Adresse"></label><button class="primary" type="submit">Anmeldelink senden</button></form>
@@ -130,13 +130,13 @@
     <div id="connections" class="connections"></div><p id="edit-error" role="alert"></p>
     <div class="row dialog-actions"><button type="button" id="delete" class="danger">In den Papierkorb</button><button type="submit" class="primary">Speichern</button></div>
   </form></dialog>
-  <script src="/seva/app-updates.js"></script>
-  <script src="/seva/shiva-landing.js"></script>
-  <script src="/seva/workspace.js"></script>
-  <script src="/seva/seminars-data.js"></script>
-  <script src="/seva/seminars.js"></script>
-  <script src="/seva/ideas.js"></script>
-  <script src="/seva/text.js"></script>
-  <script src="/seva/model.js"></script><script src="/seva/store.js"></script><script src="/seva/config.js"></script>
-  <script src="/seva/vendor/supabase.js" defer></script><script src="/seva/ui.js" defer></script><script src="/seva/dictation.js" defer></script>
+  <script src="./app-updates.js"></script>
+  <script src="./shiva-landing.js"></script>
+  <script src="./workspace.js"></script>
+  <script src="./seminars-data.js"></script>
+  <script src="./seminars.js"></script>
+  <script src="./ideas.js"></script>
+  <script src="./text.js"></script>
+  <script src="./model.js"></script><script src="./store.js"></script><script src="./config.js"></script>
+  <script src="./vendor/supabase.js" defer></script><script src="./ui.js" defer></script><script src="./dictation.js" defer></script>
 </body></html>

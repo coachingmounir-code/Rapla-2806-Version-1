@@ -3,14 +3,43 @@ import type { RequestHandler } from './$types';
 import { env } from '$env/dynamic/private';
 import { createHash } from 'crypto';
 
-const SUPABASE_URL =
-	env.VITE_SUPABASE_URL ||
-	process.env.VITE_SUPABASE_URL ||
-	'https://aogwygeeapwsjgvppnpz.supabase.co';
-const SUPABASE_KEY =
-	env.VITE_SUPABASE_ANON_KEY ||
-	process.env.VITE_SUPABASE_ANON_KEY ||
-	'sb_publishable_zy3vmo9BttNohbAjzHprSQ_v2oRliyR';
+function getBackendConfig() {
+	const mittwaldRestUrl = (env.RAPLA_POSTGREST_URL || process.env.RAPLA_POSTGREST_URL || '').trim();
+	const mittwaldJwt = (env.RAPLA_POSTGREST_JWT || process.env.RAPLA_POSTGREST_JWT || '').trim();
+	const isMittwald = Boolean(mittwaldRestUrl) || env.RAPLA_MITTWALD === '1' || process.env.RAPLA_MITTWALD === '1';
+
+	if (isMittwald) {
+		if (!mittwaldRestUrl || !mittwaldJwt) {
+			throw new Error('Mittwald PostgREST configuration missing (RAPLA_POSTGREST_URL / RAPLA_POSTGREST_JWT)');
+		}
+		return {
+			mode: 'mittwald-postgrest' as const,
+			tableUrl: `${mittwaldRestUrl.replace(/\/+$/, '')}/app_state`,
+			headers: {
+				Authorization: `Bearer ${mittwaldJwt}`
+			} as Record<string, string>
+		};
+	}
+
+	const supabaseUrl = (
+		env.VITE_SUPABASE_URL ||
+		process.env.VITE_SUPABASE_URL ||
+		'https://aogwygeeapwsjgvppnpz.supabase.co'
+	).replace(/\/+$/, '');
+	const supabaseKey =
+		env.VITE_SUPABASE_ANON_KEY ||
+		process.env.VITE_SUPABASE_ANON_KEY ||
+		'sb_publishable_zy3vmo9BttNohbAjzHprSQ_v2oRliyR';
+
+	return {
+		mode: 'supabase-cloud' as const,
+		tableUrl: `${supabaseUrl}/rest/v1/app_state`,
+		headers: {
+			apikey: supabaseKey,
+			Authorization: `Bearer ${supabaseKey}`
+		} as Record<string, string>
+	};
+}
 
 const NO_CACHE_HEADERS: Record<string, string> = {
 	'Cache-Control': 'private, no-cache, no-store, max-age=0, must-revalidate',
@@ -59,7 +88,8 @@ export const GET: RequestHandler = async ({ url }) => {
 		const metaOnly = url.searchParams.get('meta') === '1';
 		const keysParam = url.searchParams.get('keys');
 
-		let restUrl = `${SUPABASE_URL}/rest/v1/app_state?select=key,value`;
+		const backend = getBackendConfig();
+		let restUrl = `${backend.tableUrl}?select=key,value`;
 		if (keysParam) {
 			const requestedKeys = keysParam
 				.split(',')
@@ -73,8 +103,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		const res = await fetchSupabaseWithRetry(restUrl, {
 			method: 'GET',
 			headers: {
-				apikey: SUPABASE_KEY,
-				Authorization: `Bearer ${SUPABASE_KEY}`,
+				...backend.headers,
 				Accept: 'application/json'
 			}
 		});
@@ -145,12 +174,12 @@ export const POST: RequestHandler = async ({ request }) => {
 			);
 		}
 
-		const restUrl = `${SUPABASE_URL}/rest/v1/app_state?on_conflict=key`;
+		const backend = getBackendConfig();
+		const restUrl = `${backend.tableUrl}?on_conflict=key`;
 		const res = await fetchSupabaseWithRetry(restUrl, {
 			method: 'POST',
 			headers: {
-				apikey: SUPABASE_KEY,
-				Authorization: `Bearer ${SUPABASE_KEY}`,
+				...backend.headers,
 				'Content-Type': 'application/json',
 				Prefer: 'resolution=merge-duplicates,return=minimal'
 			},

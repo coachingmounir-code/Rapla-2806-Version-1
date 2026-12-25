@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { appPath } from '$lib/paths';
 	import nataraja from '$lib/assets/nataraja.jpg';
 
 	function reloadFresh() {
@@ -11,7 +12,7 @@
 
 	function goHomeFresh() {
 		if (typeof window === 'undefined') return;
-		window.location.replace('/?_r=' + Date.now());
+		window.location.replace(appPath('/') + '?_r=' + Date.now());
 	}
 </script>
 

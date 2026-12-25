@@ -28,7 +28,8 @@
     refreshWhenSafe();
   });
   setInterval(refreshWhenSafe, 1500);
-  navigator.serviceWorker.register('/seva/sw.js', { scope: '/seva/', updateViaCache: 'none' }).then(registration => {
+  const baseDir = new URL('./', location.href).pathname;
+  navigator.serviceWorker.register(baseDir + 'sw.js', { scope: baseDir, updateViaCache: 'none' }).then(registration => {
     const check = () => { if (navigator.onLine) registration.update().catch(() => {}); };
     window.addEventListener('online', check);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
